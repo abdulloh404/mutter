@@ -907,13 +907,49 @@ secondary_gpu_state_free (MetaOnscreenNativeSecondaryGpuState *secondary_gpu_sta
 }
 
 static MetaDrmBuffer *
+acquire_primary_front_buffer (CoglOnscreen  *onscreen,
+                              GError       **error)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  MetaRendererNative *renderer_native = onscreen_native->renderer_native;
+  CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
+  CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
+  CoglRenderer *cogl_renderer = cogl_context->display->renderer;
+  CoglRendererEGL *cogl_renderer_egl = cogl_renderer_get_winsys_data (cogl_renderer);
+  MetaRendererNativeGpuData *renderer_gpu_data = cogl_renderer_egl->platform;
+  MetaDrmBufferFlags buffer_flags;
+  MetaDrmBufferGbm *buffer_gbm;
+  MetaRenderDevice *render_device = renderer_gpu_data->render_device;
+  MetaDeviceFile *render_device_file =
+    meta_render_device_get_device_file (render_device);
+
+  buffer_flags = META_DRM_BUFFER_FLAG_NONE;
+  if (!meta_renderer_native_use_modifiers (renderer_native))
+    buffer_flags |= META_DRM_BUFFER_FLAG_DISABLE_MODIFIERS;
+
+  buffer_gbm =
+    meta_drm_buffer_gbm_new_lock_front (render_device_file,
+                                        onscreen_native->gbm.surface,
+                                        buffer_flags,
+                                        error);
+  if (!buffer_gbm)
+    return NULL;
+
+  return META_DRM_BUFFER (g_steal_pointer (&buffer_gbm));
+}
+
+static MetaDrmBuffer *
 import_shared_framebuffer (CoglOnscreen                        *onscreen,
-                           MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state,
-                           MetaDrmBuffer                       *primary_gpu_fb)
+                           MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state)
 {
   MetaRenderDevice *render_device;
   g_autoptr (GError) error = NULL;
+  g_autoptr (MetaDrmBuffer) primary_gpu_fb = NULL;
   MetaDrmBuffer *imported_buffer;
+
+  primary_gpu_fb = acquire_primary_front_buffer (onscreen, &error);
+  if (!primary_gpu_fb)
+    return NULL;
 
   render_device = secondary_gpu_state->renderer_gpu_data->render_device;
   imported_buffer =
@@ -1052,7 +1088,6 @@ copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
                              MetaFrameNative                      *frame_native,
                              MetaOnscreenNativeSecondaryGpuState  *secondary_gpu_state,
                              MetaRendererNativeGpuData            *renderer_gpu_data,
-                             MetaDrmBuffer                        *primary_gpu_fb,
                              const MtkRegion                      *region,
                              GError                              **error)
 {
@@ -1075,9 +1110,14 @@ copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
   int buffer_age = 0;
   g_autoptr (MtkRegion) blit_region = NULL;
   g_autoptr (MtkRegion) region_to_push = NULL;
+  g_autoptr (MetaDrmBuffer) primary_gpu_fb = NULL;
 
   COGL_TRACE_BEGIN_SCOPED (CopySharedFramebufferSecondaryGpu,
                            "copy_shared_framebuffer_gpu()");
+
+  primary_gpu_fb = acquire_primary_front_buffer (onscreen, error);
+  if (!primary_gpu_fb)
+    return NULL;
 
   if (renderer_gpu_data->secondary.needs_explicit_sync)
     sync_fd = meta_frame_native_steal_sync_fd (frame_native);
@@ -1480,7 +1520,6 @@ update_secondary_gpu_state_pre_swap_buffers (CoglOnscreen    *onscreen,
 static MetaDrmBuffer *
 acquire_front_buffer (CoglOnscreen     *onscreen,
                       MetaFrameNative  *frame_native,
-                      MetaDrmBuffer    *primary_gpu_fb,
                       MetaDrmBuffer    *secondary_gpu_fb,
                       const MtkRegion  *region,
                       GError          **error)
@@ -1496,7 +1535,7 @@ acquire_front_buffer (CoglOnscreen     *onscreen,
 
   secondary_gpu_state = onscreen_native->secondary_gpu_state;
   if (!secondary_gpu_state)
-    return g_object_ref (primary_gpu_fb);
+    return acquire_primary_front_buffer (onscreen, error);
 
   renderer_gpu_data =
     meta_renderer_native_get_gpu_data (renderer_native,
@@ -1505,8 +1544,7 @@ acquire_front_buffer (CoglOnscreen     *onscreen,
     {
     case META_SHARED_FRAMEBUFFER_COPY_MODE_ZERO:
       imported_fb = import_shared_framebuffer (onscreen,
-                                               secondary_gpu_state,
-                                               primary_gpu_fb);
+                                               secondary_gpu_state);
       if (imported_fb)
         return imported_fb;
       /* The fallback was prepared in pre_swap_buffers and is currently
@@ -1528,7 +1566,6 @@ acquire_front_buffer (CoglOnscreen     *onscreen,
                                           frame_native,
                                           secondary_gpu_state,
                                           renderer_gpu_data,
-                                          primary_gpu_fb,
                                           region,
                                           error);
     }
@@ -1643,14 +1680,10 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
   MetaRendererNative *renderer_native = renderer_gpu_data->renderer_native;
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   MetaGpuKms *render_gpu = onscreen_native->render_gpu;
-  MetaDeviceFile *render_device_file;
   ClutterFrame *frame = user_data;
   MetaFrameNative *frame_native = meta_frame_native_from_frame (frame);
   CoglOnscreenClass *parent_class;
   g_autoptr (GError) error = NULL;
-  MetaDrmBufferFlags buffer_flags;
-  MetaDrmBufferGbm *buffer_gbm;
-  g_autoptr (MetaDrmBuffer) primary_gpu_fb = NULL;
   g_autoptr (MetaDrmBuffer) secondary_gpu_fb = NULL;
   g_autoptr (MetaDrmBuffer) buffer = NULL;
   g_autofd int sync_fd = -1;
@@ -1673,32 +1706,11 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
 
   renderer_gpu_data = meta_renderer_native_get_gpu_data (renderer_native,
                                                          render_gpu);
-  render_device_file =
-    meta_render_device_get_device_file (renderer_gpu_data->render_device);
   switch (renderer_gpu_data->mode)
     {
     case META_RENDERER_NATIVE_MODE_GBM:
-      buffer_flags = META_DRM_BUFFER_FLAG_NONE;
-      if (!meta_renderer_native_use_modifiers (renderer_native))
-        buffer_flags |= META_DRM_BUFFER_FLAG_DISABLE_MODIFIERS;
-
-      buffer_gbm =
-        meta_drm_buffer_gbm_new_lock_front (render_device_file,
-                                            onscreen_native->gbm.surface,
-                                            buffer_flags,
-                                            &error);
-      if (!buffer_gbm)
-        {
-          g_warning ("Failed to lock front buffer on %s: %s",
-                     meta_device_file_get_path (render_device_file),
-                     error->message);
-          goto swap_failed;
-        }
-
-      primary_gpu_fb = META_DRM_BUFFER (g_steal_pointer (&buffer_gbm));
       buffer = acquire_front_buffer (onscreen,
                                      frame_native,
-                                     primary_gpu_fb,
                                      secondary_gpu_fb,
                                      region,
                                      &error);
@@ -1712,6 +1724,11 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
 
       if (!meta_drm_buffer_ensure_fb_id (buffer, &error))
         {
+          MetaRenderDevice *render_device =
+            renderer_gpu_data->render_device;
+          MetaDeviceFile *render_device_file =
+            meta_render_device_get_device_file (render_device);
+
           g_warning ("Failed to ensure KMS FB ID on %s: %s",
                      meta_device_file_get_path (render_device_file),
                      error->message);
