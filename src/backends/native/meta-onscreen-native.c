@@ -952,12 +952,11 @@ import_shared_framebuffer (CoglOnscreen                        *onscreen,
   return imported_buffer;
 }
 
-static MetaDrmBuffer *
-copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
-                             MetaFrameNative                      *frame_native,
-                             MetaOnscreenNativeSecondaryGpuState  *secondary_gpu_state,
-                             MetaRendererNativeGpuData            *renderer_gpu_data,
-                             GError                              **error)
+static int
+start_copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
+                                   MetaOnscreenNativeSecondaryGpuState  *secondary_gpu_state,
+                                   MetaRendererNativeGpuData            *renderer_gpu_data,
+                                   GError                              **error)
 {
   MetaRendererNative *renderer_native = renderer_gpu_data->renderer_native;
   MetaEgl *egl = meta_renderer_native_get_egl (renderer_native);
@@ -967,22 +966,19 @@ copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
   CoglDisplay *cogl_display = cogl_context_get_display (cogl_context);
   MetaRenderDevice *render_device;
   EGLDisplay egl_display;
-  gboolean use_modifiers;
-  MetaDeviceFile *device_file;
-  MetaDrmBufferFlags flags;
   MetaDrmBufferGbm *buffer_gbm = NULL;
   struct gbm_bo *bo;
   EGLSync egl_sync = EGL_NO_SYNC;
-  g_autofd int sync_fd = meta_frame_native_steal_sync_fd (frame_native);
+  g_autofd int sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
   EGLImageKHR egl_image;
   g_autoptr (MetaDrmBuffer) primary_gpu_fb = NULL;
 
-  COGL_TRACE_BEGIN_SCOPED (CopySharedFramebufferSecondaryGpu,
-                           "copy_shared_framebuffer_gpu()");
+  COGL_TRACE_BEGIN_SCOPED (StartCopySharedFramebufferSecondaryGpu,
+                           "start_copy_shared_framebuffer_gpu()");
 
   primary_gpu_fb = acquire_primary_front_buffer (onscreen, error);
   if (!primary_gpu_fb)
-    return NULL;
+    return -1;
 
   if (!renderer_gpu_data->secondary.needs_explicit_sync)
     g_clear_fd (&sync_fd, NULL);
@@ -1070,7 +1066,39 @@ copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
       goto done;
     }
 
-  meta_frame_native_set_sync_fd (frame_native, g_steal_fd (&sync_fd));
+done:
+  if (egl_sync != EGL_NO_SYNC)
+    {
+      g_autoptr (GError) local_error = NULL;
+
+      if (!meta_egl_destroy_sync (egl,
+                                  egl_display,
+                                  egl_sync,
+                                  &local_error))
+        g_warning ("Failed to destroy secondary GPU EGLSync: %s", local_error->message);
+    }
+
+  _cogl_winsys_egl_ensure_current (cogl_display);
+
+  return g_steal_fd (&sync_fd);
+}
+
+static MetaDrmBuffer *
+finish_copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
+                                    MetaFrameNative                      *frame_native,
+                                    MetaOnscreenNativeSecondaryGpuState  *secondary_gpu_state,
+                                    MetaRendererNativeGpuData            *renderer_gpu_data,
+                                    GError                              **error)
+{
+  MetaRendererNative *renderer_native = renderer_gpu_data->renderer_native;
+  MetaRenderDevice *render_device = renderer_gpu_data->render_device;
+  gboolean use_modifiers;
+  MetaDeviceFile *device_file;
+  MetaDrmBufferFlags flags;
+  MetaDrmBufferGbm *buffer_gbm = NULL;
+
+  COGL_TRACE_BEGIN_SCOPED (FinishCopySharedFramebufferSecondaryGpu,
+                           "finish_copy_shared_framebuffer_gpu()");
 
   use_modifiers = meta_renderer_native_use_modifiers (renderer_native);
   device_file = meta_render_device_get_device_file (render_device);
@@ -1085,29 +1113,7 @@ copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
                                         flags,
                                         error);
   if (!buffer_gbm)
-    {
-      g_prefix_error (error, "meta_drm_buffer_gbm_new_lock_front failed: ");
-      goto done;
-    }
-
-  g_object_set_qdata_full (G_OBJECT (buffer_gbm),
-                           blit_source_quark,
-                           g_object_ref (primary_gpu_fb),
-                           g_object_unref);
-
-done:
-  if (egl_sync != EGL_NO_SYNC)
-    {
-      g_autoptr (GError) local_error = NULL;
-
-      if (!meta_egl_destroy_sync (egl,
-                                  egl_display,
-                                  egl_sync,
-                                  &local_error))
-        g_warning ("Failed to destroy secondary GPU EGLSync: %s", local_error->message);
-    }
-
-  _cogl_winsys_egl_ensure_current (cogl_display);
+    g_prefix_error (error, "meta_drm_buffer_gbm_new_lock_front failed: ");
 
   return buffer_gbm ? META_DRM_BUFFER (buffer_gbm) : NULL;
 }
@@ -1377,6 +1383,44 @@ update_secondary_gpu_state_pre_swap_buffers (CoglOnscreen    *onscreen,
   return copy;
 }
 
+static int
+update_state_post_swap_buffers (CoglOnscreen  *onscreen,
+                                GError       **error)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
+  CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
+  MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
+  g_autofd int sync_fd = -1;
+
+  secondary_gpu_state = onscreen_native->secondary_gpu_state;
+  if (secondary_gpu_state)
+    {
+      MetaRendererNativeGpuData *renderer_gpu_data;
+
+      renderer_gpu_data = secondary_gpu_state->renderer_gpu_data;
+      switch (renderer_gpu_data->secondary.copy_mode)
+        {
+        case META_SHARED_FRAMEBUFFER_COPY_MODE_ZERO:
+        case META_SHARED_FRAMEBUFFER_COPY_MODE_PRIMARY:
+          sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
+          break;
+        case META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU:
+          sync_fd = start_copy_shared_framebuffer_gpu (onscreen,
+                                                       secondary_gpu_state,
+                                                       renderer_gpu_data,
+                                                       error);
+          break;
+        }
+    }
+  else
+    {
+      sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
+    }
+
+  return g_steal_fd (&sync_fd);
+}
+
 static MetaDrmBuffer *
 acquire_front_buffer (CoglOnscreen     *onscreen,
                       MetaFrameNative  *frame_native,
@@ -1421,11 +1465,11 @@ acquire_front_buffer (CoglOnscreen     *onscreen,
         }
       return g_object_ref (secondary_gpu_fb);
     case META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU:
-      return copy_shared_framebuffer_gpu (onscreen,
-                                          frame_native,
-                                          secondary_gpu_state,
-                                          renderer_gpu_data,
-                                          error);
+      return finish_copy_shared_framebuffer_gpu (onscreen,
+                                                 frame_native,
+                                                 secondary_gpu_state,
+                                                 renderer_gpu_data,
+                                                 error);
     }
 
   g_assert_not_reached ();
@@ -1568,9 +1612,16 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
                                           frame_info,
                                           user_data);
 
-  sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
+  sync_fd = update_state_post_swap_buffers (onscreen, &error);
   if (sync_fd >= 0)
-    meta_frame_native_set_sync_fd (frame_native, g_steal_fd (&sync_fd));
+    {
+      meta_frame_native_set_sync_fd (frame_native, g_steal_fd (&sync_fd));
+    }
+  else if (error != NULL)
+    {
+      g_warning ("update_state_post_swap_buffers failed: %s", error->message);
+      goto swap_failed;
+    }
 
   renderer_gpu_data = meta_renderer_native_get_gpu_data (renderer_native,
                                                          render_gpu);
