@@ -1116,7 +1116,7 @@ start_copy_shared_framebuffer_gpu (CoglOnscreen                         *onscree
   if (!primary_gpu_fb)
     return -1;
 
-  if (renderer_gpu_data->secondary.needs_explicit_sync)
+  if (renderer_gpu_data->secondary.is_nvidia)
     sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
 
   render_device = renderer_gpu_data->render_device;
