@@ -22,11 +22,11 @@ Forwarded: no
  src/tests/mtk/time-utils-tests.c      |  6 ++++++
  7 files changed, 63 insertions(+), 4 deletions(-)
 
-diff --git a/src/tests/clutter/conform/gesture.c b/src/tests/clutter/conform/gesture.c
-index ea2e382..4a59589 100644
---- a/src/tests/clutter/conform/gesture.c
-+++ b/src/tests/clutter/conform/gesture.c
-@@ -133,6 +133,12 @@ gesture_state_machine_move_to_waiting (void)
+Index: mutter/src/tests/clutter/conform/gesture.c
+===================================================================
+--- mutter.orig/src/tests/clutter/conform/gesture.c
++++ mutter/src/tests/clutter/conform/gesture.c
+@@ -133,6 +133,12 @@ gesture_state_machine_move_to_waiting (v
    ClutterGesture *gesture = CLUTTER_GESTURE (g_object_new (TEST_TYPE_GESTURE, NULL));
    gboolean was_updated;
  
@@ -39,7 +39,7 @@ index ea2e382..4a59589 100644
    virtual_pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
    now_us = g_get_monotonic_time ();
  
-@@ -193,6 +199,12 @@ gesture_state_machine_move_to_cancelled_while_possible (void)
+@@ -193,6 +199,12 @@ gesture_state_machine_move_to_cancelled_
    gboolean was_updated;
    ClutterGestureState gesture_state_change;
  
@@ -52,9 +52,9 @@ index ea2e382..4a59589 100644
    virtual_pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
    now_us = g_get_monotonic_time ();
  
-@@ -240,6 +252,12 @@ gesture_state_machine_move_to_cancelled_on_sequence_cancel (void)
-   gboolean was_updated;
+@@ -241,6 +253,12 @@ gesture_state_machine_move_to_cancelled_
    ClutterGestureState gesture_state_change;
+   g_autoptr (ClutterGrab) grab = NULL;
  
 +  if (g_getenv ("DEB_ALLOW_FLAKY_TESTS") == NULL)
 +    {
@@ -65,7 +65,7 @@ index ea2e382..4a59589 100644
    virtual_pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
    now_us = g_get_monotonic_time ();
  
-@@ -297,6 +315,12 @@ gesture_multiple_mouse_buttons (void)
+@@ -298,6 +316,12 @@ gesture_multiple_mouse_buttons (void)
    ClutterGesture *gesture = CLUTTER_GESTURE (g_object_new (TEST_TYPE_GESTURE, NULL));
    gboolean was_updated;
  
@@ -78,10 +78,10 @@ index ea2e382..4a59589 100644
    virtual_pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
    now_us = g_get_monotonic_time ();
  
-diff --git a/src/tests/clutter/conform/grab.c b/src/tests/clutter/conform/grab.c
-index 93a8cf4..9018a53 100644
---- a/src/tests/clutter/conform/grab.c
-+++ b/src/tests/clutter/conform/grab.c
+Index: mutter/src/tests/clutter/conform/grab.c
+===================================================================
+--- mutter.orig/src/tests/clutter/conform/grab.c
++++ mutter/src/tests/clutter/conform/grab.c
 @@ -620,6 +620,12 @@ grab_input_only (void)
    ClutterSeat *seat;
    g_autoptr (ClutterVirtualInputDevice) pointer = NULL;
@@ -95,11 +95,11 @@ index 93a8cf4..9018a53 100644
    seat = clutter_test_get_default_seat ();
    pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
  
-diff --git a/src/tests/clutter/conform/meson.build b/src/tests/clutter/conform/meson.build
-index 7cb80a2..8e95bc6 100644
---- a/src/tests/clutter/conform/meson.build
-+++ b/src/tests/clutter/conform/meson.build
-@@ -70,6 +70,12 @@ test_env.set('GSETTINGS_SCHEMA_DIR', locally_compiled_schemas_dir)
+Index: mutter/src/tests/clutter/conform/meson.build
+===================================================================
+--- mutter.orig/src/tests/clutter/conform/meson.build
++++ mutter/src/tests/clutter/conform/meson.build
+@@ -70,6 +70,12 @@ test_env.set('GSETTINGS_SCHEMA_DIR', loc
  test_env.set('TEST_DATADIR', mutter_srcdir / 'src' / 'tests')
  
  foreach test : clutter_conform_tests
@@ -121,10 +121,10 @@ index 7cb80a2..8e95bc6 100644
      env: test_env,
      is_parallel: false,
    )
-diff --git a/src/tests/meson.build b/src/tests/meson.build
-index 8c37730..8424d0c 100644
---- a/src/tests/meson.build
-+++ b/src/tests/meson.build
+Index: mutter/src/tests/meson.build
+===================================================================
+--- mutter.orig/src/tests/meson.build
++++ mutter/src/tests/meson.build
 @@ -658,6 +658,7 @@ test_cases += [
      'name': 'input-capture',
      'suite': 'backends/native',
@@ -133,7 +133,7 @@ index 8c37730..8424d0c 100644
    },
    {
      'name': 'thread',
-@@ -1092,9 +1093,20 @@ foreach test_case: test_cases
+@@ -1122,9 +1123,20 @@ foreach test_case: test_cases
  
    args = test_case.get('args', [])
  
@@ -155,7 +155,7 @@ index 8c37730..8424d0c 100644
      args: args,
      env: test_env,
      depends: test_depends,
-@@ -1185,7 +1197,7 @@ stacking_tests = [
+@@ -1215,7 +1227,7 @@ stacking_tests = [
  
  foreach stacking_test: stacking_tests
    test(stacking_test, test_runner,
@@ -164,11 +164,11 @@ index 8c37730..8424d0c 100644
      env: test_env,
      args: [
        files('stacking' / stacking_test + '.metatest'),
-diff --git a/src/tests/monitor-tests-common.c b/src/tests/monitor-tests-common.c
-index 44dcb10..2780d94 100644
---- a/src/tests/monitor-tests-common.c
-+++ b/src/tests/monitor-tests-common.c
-@@ -276,7 +276,11 @@ meta_check_monitor_test_clients_state (void)
+Index: mutter/src/tests/monitor-tests-common.c
+===================================================================
+--- mutter.orig/src/tests/monitor-tests-common.c
++++ mutter/src/tests/monitor-tests-common.c
+@@ -276,7 +276,11 @@ meta_check_monitor_test_clients_state (v
  
    meta_check_test_client_state (wayland_monitor_test_client);
    meta_check_test_client_state (x11_monitor_test_client);
@@ -181,10 +181,10 @@ index 44dcb10..2780d94 100644
  }
  
  static MetaMonitorTestSetup *
-diff --git a/src/tests/mtk/meson.build b/src/tests/mtk/meson.build
-index 4e21b2f..d372d2d 100644
---- a/src/tests/mtk/meson.build
-+++ b/src/tests/mtk/meson.build
+Index: mutter/src/tests/mtk/meson.build
+===================================================================
+--- mutter.orig/src/tests/mtk/meson.build
++++ mutter/src/tests/mtk/meson.build
 @@ -30,6 +30,7 @@ test_cases += [
    {
      'name': 'mtk-time-utils',
@@ -193,11 +193,11 @@ index 4e21b2f..d372d2d 100644
      'sources': [
        'mtk/time-utils-tests.c',
      ]
-diff --git a/src/tests/mtk/time-utils-tests.c b/src/tests/mtk/time-utils-tests.c
-index 792f82d..704dcb3 100644
---- a/src/tests/mtk/time-utils-tests.c
-+++ b/src/tests/mtk/time-utils-tests.c
-@@ -28,6 +28,12 @@ test_extrapolate_interval_boundary (void)
+Index: mutter/src/tests/mtk/time-utils-tests.c
+===================================================================
+--- mutter.orig/src/tests/mtk/time-utils-tests.c
++++ mutter/src/tests/mtk/time-utils-tests.c
+@@ -28,6 +28,12 @@ test_extrapolate_interval_boundary (void
    int64_t now_us;
    int64_t next_interval_boundary_us;
  
