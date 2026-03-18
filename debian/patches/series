@@ -8,4 +8,3 @@ ubuntu/core-Remove-warning-that-a-key-combo-has-been-overridden.patch
 ubuntu/keyboard-a11y-Reset-modifier-latch-on-non-modifier-press.patch
 ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
 ubuntu/clutter-frame-clock-Don-t-skip-the-next-frame.patch
-ubuntu/meson.build-Lower-pipewire-requirement-to-1.5.84.patch
