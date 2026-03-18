@@ -6,5 +6,7 @@ workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
 ubuntu/window-Add-ability-to-override-the-edge-constraints.patch
 ubuntu/core-Remove-warning-that-a-key-combo-has-been-overridden.patch
 ubuntu/keyboard-a11y-Reset-modifier-latch-on-non-modifier-press.patch
+ubuntu/keyboard-a11y-Unlatch-sticky-modifiers-on-CLUTTER_BUTTON_.patch
+ubuntu/wayland-Notify-modifiers-after-pointer-button-events.patch
 ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
 ubuntu/clutter-frame-clock-Don-t-skip-the-next-frame.patch
