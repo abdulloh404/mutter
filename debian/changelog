@@ -1,3 +1,9 @@
+mutter (50.0-2) UNRELEASED; urgency=medium
+
+  * d/control: Add Breaks on gnome-kiosk (<< 50~rc~)
+
+ -- Simon McVittie <smcv@debian.org>  Sat, 28 Mar 2026 23:24:50 +0000
+
 mutter (50.0-1) experimental; urgency=medium
 
   * Team upload
