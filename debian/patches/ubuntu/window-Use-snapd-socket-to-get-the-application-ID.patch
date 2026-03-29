@@ -23,9 +23,9 @@ in fact be reduced but we accept a longer time just in case
  meson.build                |  11 ++
  src/core/display-private.h |   9 ++
  src/core/display.c         |  16 +++
- src/core/window.c          | 258 ++++++++++++++++++++++++++++++++++++++++++++-
+ src/core/window.c          | 270 +++++++++++++++++++++++++++++++++++++++++++--
  src/meson.build            |   1 +
- 6 files changed, 297 insertions(+), 1 deletion(-)
+ 6 files changed, 302 insertions(+), 8 deletions(-)
 
 diff --git a/config.h.meson b/config.h.meson
 index 4d72f9e..65794f2 100644
@@ -146,7 +146,7 @@ index 273a583..dd75585 100644
    meta_clipboard_manager_shutdown (display);
    g_clear_object (&display->selection);
 diff --git a/src/core/window.c b/src/core/window.c
-index e2c85a2..27b71c9 100644
+index e2c85a2..691c9e6 100644
 --- a/src/core/window.c
 +++ b/src/core/window.c
 @@ -65,6 +65,11 @@
@@ -161,7 +161,7 @@ index e2c85a2..27b71c9 100644
  #include "backends/meta-backend-private.h"
  #include "backends/meta-logical-monitor-private.h"
  #include "cogl/cogl.h"
-@@ -989,12 +994,229 @@ meta_window_update_flatpak_id (MetaWindow *window,
+@@ -989,16 +994,229 @@ meta_window_update_flatpak_id (MetaWindow *window,
    return TRUE;
  }
  
@@ -381,30 +381,34 @@ index e2c85a2..27b71c9 100644
  meta_window_update_snap_id (MetaWindow *window,
                              uint32_t    pid)
  {
-+  g_autoptr (GError) error = NULL;
-+  g_autoptr (GKeyFile) portal_info_key_file = NULL;
    g_autofree char *security_label_filename = NULL;
    g_autofree char *security_label_contents = NULL;
-+  g_autofree char *desktop_file = NULL;
-+  g_autofree char *portal_info = NULL;
-+  g_autofree char *pid_str = NULL;
-   gsize i, security_label_contents_size = 0;
+-  gsize i, security_label_contents_size = 0;
++  gsize security_label_contents_size = 0;
++  char *c;
    char *contents_start;
    char *contents_end;
-@@ -1034,7 +1256,41 @@ meta_window_update_snap_id (MetaWindow *window,
-   sandboxed_app_id = g_malloc0 (security_label_contents_size + 1);
-   memcpy (sandboxed_app_id, contents_start, security_label_contents_size);
+-  char *sandboxed_app_id;
++  g_autofree char *sandboxed_app_id = NULL;
  
--  window->sandboxed_app_id = sandboxed_app_id;
-+  window->sandboxed_app_id = g_steal_pointer (&sandboxed_app_id);
+   g_return_val_if_fail (pid != 0, FALSE);
+   g_return_val_if_fail (window->sandboxed_app_id == NULL, FALSE);
+@@ -1025,17 +1243,53 @@ meta_window_update_snap_id (MetaWindow *window,
+   if (contents_end)
+     security_label_contents_size = contents_end - contents_start;
+ 
+-  for (i = 0; i < security_label_contents_size; ++i)
++  sandboxed_app_id = g_malloc0 (security_label_contents_size + 1);
++  memcpy (sandboxed_app_id, contents_start, security_label_contents_size);
 +
 +#ifdef HAVE_SNAPD_SUPPORT
++  g_autoptr (GError) error = NULL;
 +  g_autofree char *app_id = NULL;
 +  g_autofree char *snap_name = NULL;
 +  char *snap_app;
 +
-+  snap_name = g_strdup (window->sandboxed_app_id);
-+  snap_app = strchr (snap_name, '_');
++  snap_name = g_strdup (sandboxed_app_id);
++  snap_app = strchr (snap_name, '.');
 +
 +  if (!snap_name || !snap_app)
 +    return TRUE;
@@ -422,18 +426,33 @@ index e2c85a2..27b71c9 100644
 +                                              snap_name, snap_app, &error);
 +
 +  if (app_id)
-+    {
+     {
+-      if (contents_start[i] == '.')
+-        contents_start[i] = '_';
 +      window->sandboxed_app_id = g_steal_pointer (&app_id);
-+    }
-+  else if (error)
++      return TRUE;
+     }
+ 
+-  sandboxed_app_id = g_malloc0 (security_label_contents_size + 1);
+-  memcpy (sandboxed_app_id, contents_start, security_label_contents_size);
++  if (error)
 +    {
 +      g_warning ("Failed to get app ID for snap '%s' app '%s': %s at pid %u",
 +                 snap_name, snap_app, error->message, pid);
 +    }
 +#endif
  
+-  window->sandboxed_app_id = sandboxed_app_id;
++  for (c = sandboxed_app_id; *c; ++c)
++    {
++      if (*c == '.')
++        *c = '_';
++    }
+ 
++  window->sandboxed_app_id = g_steal_pointer (&sandboxed_app_id);
    return TRUE;
  }
+ 
 diff --git a/src/meson.build b/src/meson.build
 index 8d1bc1d..04aef85 100644
 --- a/src/meson.build
