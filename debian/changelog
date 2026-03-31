@@ -1,3 +1,11 @@
+mutter (50.0-0ubuntu2) resolute; urgency=medium
+
+  * d/p/u: Drop unnecessary pipewire patch
+  * d/p/u: Reset latched sticky-keys modifiers on mouse up (LP: #2131889)
+  * d/p/u/snapd: Fix matching multi-instance snaps
+
+ -- Alessandro Astone <alessandro.astone@canonical.com>  Tue, 31 Mar 2026 19:38:12 +0200
+
 mutter (50.0-0ubuntu1) resolute; urgency=medium
 
   * New upstream release 50.0
