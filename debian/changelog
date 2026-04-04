@@ -1,10 +1,10 @@
-mutter (50.0-0ubuntu3) UNRELEASED; urgency=medium
+mutter (50.0-0ubuntu3) resolute; urgency=medium
 
   * Add new patches:
     - ubuntu/onscreen-native-Guard-early-swap-bail-behind-render-sourc.patch
     - ubuntu/onscreen-native-Ensure-swaps-can-never-fail.patch (LP: #2146782)
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Sat, 04 Apr 2026 14:54:34 +0800
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Sat, 04 Apr 2026 15:03:45 +0800
 
 mutter (50.0-0ubuntu2) resolute; urgency=medium
 
