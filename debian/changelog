@@ -1,3 +1,12 @@
+mutter (50.0-0ubuntu4) resolute; urgency=medium
+
+  * Add missing dependencies of libmutter-18-dev introduced in
+    50~beta-2ubuntu2: window-Use-snapd-socket-to-get-the-application-ID.patch
+    now causing build failures of other packages (gnome-kiosk) trying to use
+    libmutter-18.pc
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 08 Apr 2026 15:39:47 +0800
+
 mutter (50.0-0ubuntu3) resolute; urgency=medium
 
   * Add new patches:
