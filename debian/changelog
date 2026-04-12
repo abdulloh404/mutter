@@ -1,3 +1,14 @@
+mutter (50.0-0ubuntu5) resolute; urgency=medium
+
+  * Replace: ubuntu/onscreen-native-Ensure-swaps-can-never-fail.patch
+    with these:
+    ubuntu/onscreen-native-Always-apply-the-deadlock-protection-path.patch
+    ubuntu/onscreen-native-Ensure-swaps-never-fail.patch
+    to fix more ways the Nvidia driver can deadlock
+    (LP: #2146782, LP: #2147648)
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Sun, 12 Apr 2026 15:39:28 +0800
+
 mutter (50.0-0ubuntu4) resolute; urgency=medium
 
   * Add missing dependencies of libmutter-18-dev introduced in
