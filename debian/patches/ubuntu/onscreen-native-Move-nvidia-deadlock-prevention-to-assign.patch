@@ -1,0 +1,105 @@
+From: =?utf-8?q?Michel_D=C3=A4nzer?= <mdaenzer@redhat.com>
+Date: Sat, 11 Apr 2026 11:12:26 +0200
+Subject: onscreen/native: Move nvidia deadlock prevention to
+ assign_next_frame
+
+This is better for multiple reasons:
+
+meta_onscreen_native_swap_buffers_with_damage can no longer fail to
+swap.
+
+If maybe_post_next_frame leaves onscreen_native->next_frame non-NULL
+(mostly due to power save mode), this will move it to
+onscreen_native->superseded_frame.
+
+This also does the deadlock prevention in
+meta_onscreen_native_direct_scanout, which can get called before the
+last non-direct-scanout frame was posted. Previously, that frame would
+have been moved to onscreen_native->superseded_frame instead,
+essentially dropping it on the floor.
+
+maybe_post_next_frame calls render_source_remove_frame when needed, so
+assign_next_frame no longer needs to.
+
+v2:
+* Remove superfluous return statement as well. (Daniel van Vugt)
+* Remove superseded frame handling from assign_next_frame, handled in
+  maybe_post_next_frame now.
+
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/4658
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/4689
+Bug-Ubuntu: https://bugs.launchpad.net/bugs/2147480
+Bug-Ubuntu: https://bugs.launchpad.net/bugs/2147648
+Bug-Ubuntu: https://bugs.launchpad.net/bugs/2146782
+Origin: Upstream commit bebaf434be5ad137c0832a028d20e1bc4b4852c2 (v50.1)
+---
+ src/backends/native/meta-onscreen-native.c | 42 ++++++++++--------------------
+ 1 file changed, 14 insertions(+), 28 deletions(-)
+
+diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
+index a546b5f..60d970d 100644
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -1743,11 +1743,20 @@ assign_next_frame (MetaOnscreenNative *onscreen_native,
+ 
+   if (onscreen_native->next_frame != NULL)
+     {
+-      render_source_remove_frame (onscreen_native->render_source,
+-                                  onscreen_native->next_frame);
+-      clear_superseded_frame (onscreen);
+-      onscreen_native->superseded_frame =
+-        g_steal_pointer (&onscreen_native->next_frame);
++      if (!onscreen_native->render_source)
++        g_warning_once ("Unexpected non-NULL onscreen_native->next_frame");
++
++      /* This is needed to make sure we lock the correct front buffer for the
++       * new frame, as eglSwapBuffers() swaps what is the active front buffer.
++       *
++       * On Nvidia this will result in potentially synchronously waiting for
++       * pending GPU work.
++       */
++      cogl_framebuffer_flush (COGL_FRAMEBUFFER (onscreen));
++      maybe_post_next_frame (onscreen);
++
++      if (onscreen_native->next_frame != NULL)
++        g_warning_once ("maybe_post_next_frame didn't clear next frame");
+     }
+ 
+   onscreen_native->next_frame = clutter_frame_ref (frame);
+@@ -1784,24 +1793,6 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
+   COGL_TRACE_BEGIN_SCOPED (MetaRendererNativeSwapBuffers,
+                            "Meta::OnscreenNative::swap_buffers_with_damage()");
+ 
+-  if (onscreen_native->next_frame != NULL)
+-    {
+-      if (!onscreen_native->render_source)
+-        g_warning_once ("Unexpected non-NULL onscreen_native->next_frame");
+-
+-      /* This is needed to make sure we lock the correct front buffer for the
+-       * new frame, as eglSwapBuffers() swaps what is the active front buffer.
+-       *
+-       * On Nvidia this will result in potentially synchronously waiting for
+-       * pending GPU work.
+-       */
+-      cogl_framebuffer_flush (framebuffer);
+-      maybe_post_next_frame (onscreen);
+-
+-      if (onscreen_native->next_frame != NULL)
+-        goto swap_failed;
+-    }
+-
+   assign_next_frame (onscreen_native, frame);
+ 
+   secondary_gpu_fb =
+@@ -1840,11 +1831,6 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
+     {
+       maybe_post_next_frame (onscreen);
+     }
+-
+-  return;
+-
+-swap_failed:
+-  clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
+ }
+ 
+ static void

@@ -1,3 +1,16 @@
+mutter (50.0-0ubuntu6) resolute; urgency=medium
+
+  * Move to upstream-approved (and tested) patches for resolving Nvidia
+    freezes and log spam:
+    -ubuntu/onscreen-native-Always-apply-the-deadlock-protection-path.patch
+    -ubuntu/onscreen-native-Ensure-swaps-never-fail.patch
+    +ubuntu/onscreen-native-Handle-power-save-mode-later-in-maybe_pos.patch
+    +ubuntu/onscreen-native-Call-assign_next_frame-earlier-in-_swap_b.patch
+    +ubuntu/onscreen-native-Move-nvidia-deadlock-prevention-to-assign.patch
+    (LP: #2146782, LP: #2147648, LP: #2147480)
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Mon, 13 Apr 2026 16:17:33 +0800
+
 mutter (50.0-0ubuntu5) resolute; urgency=medium
 
   * Replace: ubuntu/onscreen-native-Ensure-swaps-can-never-fail.patch

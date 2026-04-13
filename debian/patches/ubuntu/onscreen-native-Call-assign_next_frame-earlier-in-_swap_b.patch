@@ -1,0 +1,33 @@
+From: =?utf-8?q?Michel_D=C3=A4nzer?= <mdaenzer@redhat.com>
+Date: Sat, 11 Apr 2026 10:54:32 +0200
+Subject: onscreen/native: Call assign_next_frame earlier in _swap_buffers
+
+Preparation for next commit, no functional change intended.
+
+Origin: Upstream commit 743d5e1c3804b3f5018d8fd3c070e9f29b2d1749 (v50.1)
+---
+ src/backends/native/meta-onscreen-native.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
+index 889ef38..a546b5f 100644
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -1802,6 +1802,8 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
+         goto swap_failed;
+     }
+ 
++  assign_next_frame (onscreen_native, frame);
++
+   secondary_gpu_fb =
+     update_secondary_gpu_state_pre_swap_buffers (onscreen, region);
+ 
+@@ -1821,8 +1823,6 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
+ 
+   sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
+ 
+-  assign_next_frame (onscreen_native, frame);
+-
+   clutter_frame_set_result (frame,
+                             CLUTTER_FRAME_RESULT_PENDING_PRESENTED);
+ 
