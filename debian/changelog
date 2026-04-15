@@ -1,4 +1,4 @@
-mutter (50.1-0ubuntu1) UNRELEASED; urgency=medium
+mutter (50.1-0ubuntu1) resolute; urgency=medium
 
   [ Daniel van Vugt ]
   * Merge with Debian version 50.0-1
@@ -29,7 +29,7 @@ mutter (50.1-0ubuntu1) UNRELEASED; urgency=medium
   [ Simon McVittie ]
   * d/control: Add Breaks on gnome-kiosk (<< 50~rc~)
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 15 Apr 2026 13:09:17 +0800
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 15 Apr 2026 14:15:35 +0800
 
 mutter (50.0-1) experimental; urgency=medium
 
