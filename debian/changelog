@@ -19,6 +19,11 @@ mutter (50.1-0ubuntu1) UNRELEASED; urgency=medium
   * Refresh patches:
     - workarounds/Mark-several-additional-tests-as-flaky.patch
     - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
+  * Drop upstreamed patches included in 50.1:
+    - ubuntu/onscreen-native-Call-assign_next_frame-earlier-in-_swap_b.patch
+    - ubuntu/onscreen-native-Guard-early-swap-bail-behind-render-sourc.patch
+    - ubuntu/onscreen-native-Handle-power-save-mode-later-in-maybe_pos.patch
+    - ubuntu/onscreen-native-Move-nvidia-deadlock-prevention-to-assign.patch
 
   [ Simon McVittie ]
   * d/control: Add Breaks on gnome-kiosk (<< 50~rc~)
