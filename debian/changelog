@@ -15,6 +15,9 @@ mutter (50.1-1) UNRELEASED; urgency=medium
     - Fix freeze with nvidia driver
     - Fixed crash
     - Misc. bug fixes and cleanups
+  * Refresh patches:
+    - workarounds/Mark-several-additional-tests-as-flaky.patch
+    - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
 
   [ Simon McVittie ]
   * d/control: Add Breaks on gnome-kiosk (<< 50~rc~)
