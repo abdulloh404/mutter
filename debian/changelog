@@ -1,8 +1,25 @@
-mutter (50.0-2) UNRELEASED; urgency=medium
+mutter (50.1-1) UNRELEASED; urgency=medium
 
+  [ Daniel van Vugt ]
+  * New stable upstream release 50.1:
+    - Allow setting paint debug flags from environment
+    - Fix applying pango scale attributes to text
+    - Fix moving minimized maximized windows to a different monitor
+    - Configure primary GPU in headless mode if it does't support KMS
+    - Use fewer buffers for screencast streams
+    - Only queue clipped redraws when mapped
+    - Fix XReconfigureWMWindow() resizing window when not requested
+    - Fix DND sometimes failing with reused data sources
+    - Fix performance regression with some nvidia driver versions
+    - Use modifiers for secondary GPU FBOs
+    - Fix freeze with nvidia driver
+    - Fixed crash
+    - Misc. bug fixes and cleanups
+
+  [ Simon McVittie ]
   * d/control: Add Breaks on gnome-kiosk (<< 50~rc~)
 
- -- Simon McVittie <smcv@debian.org>  Sat, 28 Mar 2026 23:24:50 +0000
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 15 Apr 2026 13:09:17 +0800
 
 mutter (50.0-1) experimental; urgency=medium
 
