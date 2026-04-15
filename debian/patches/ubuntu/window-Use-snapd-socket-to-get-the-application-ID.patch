@@ -42,7 +42,7 @@ index 4d72f9e..65794f2 100644
  #mesondefine HAVE_SOUND_PLAYER
  
 diff --git a/meson.build b/meson.build
-index 723d2e7..31292fa 100644
+index a477461..14fb130 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -279,6 +279,15 @@ if have_native_backend
