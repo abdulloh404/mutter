@@ -5,14 +5,14 @@ mutter (50.1-1) UNRELEASED; urgency=medium
     - Allow setting paint debug flags from environment
     - Fix applying pango scale attributes to text
     - Fix moving minimized maximized windows to a different monitor
-    - Configure primary GPU in headless mode if it does't support KMS
+    - Configure primary GPU in headless mode if it doesn't support KMS
     - Use fewer buffers for screencast streams
     - Only queue clipped redraws when mapped
     - Fix XReconfigureWMWindow() resizing window when not requested
     - Fix DND sometimes failing with reused data sources
-    - Fix performance regression with some nvidia driver versions
+    - Fix performance regression with some Nvidia driver versions
     - Use modifiers for secondary GPU FBOs
-    - Fix freeze with nvidia driver
+    - Fix freeze with Nvidia driver
     - Fixed crash
     - Misc. bug fixes and cleanups
   * Refresh patches:
