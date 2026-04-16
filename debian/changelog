@@ -1,4 +1,6 @@
-mutter (50.1-1) UNRELEASED; urgency=medium
+mutter (50.1-1) experimental; urgency=medium
+
+  * Team upload
 
   [ Daniel van Vugt ]
   * New stable upstream release 50.1:
@@ -22,7 +24,7 @@ mutter (50.1-1) UNRELEASED; urgency=medium
   [ Simon McVittie ]
   * d/control: Add Breaks on gnome-kiosk (<< 50~rc~)
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 15 Apr 2026 13:09:17 +0800
+ -- Simon McVittie <smcv@debian.org>  Thu, 16 Apr 2026 10:34:44 +0100
 
 mutter (50.0-1) experimental; urgency=medium
 
