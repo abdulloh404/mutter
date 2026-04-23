@@ -23,9 +23,9 @@ in fact be reduced but we accept a longer time just in case
  meson.build                |  11 ++
  src/core/display-private.h |   9 ++
  src/core/display.c         |  16 +++
- src/core/window.c          | 270 +++++++++++++++++++++++++++++++++++++++++++--
+ src/core/window.c          | 275 +++++++++++++++++++++++++++++++++++++++++++--
  src/meson.build            |   1 +
- 6 files changed, 302 insertions(+), 8 deletions(-)
+ 6 files changed, 307 insertions(+), 8 deletions(-)
 
 diff --git a/config.h.meson b/config.h.meson
 index 4d72f9e..65794f2 100644
@@ -146,7 +146,7 @@ index 273a583..dd75585 100644
    meta_clipboard_manager_shutdown (display);
    g_clear_object (&display->selection);
 diff --git a/src/core/window.c b/src/core/window.c
-index e2c85a2..691c9e6 100644
+index e2c85a2..7b33d74 100644
 --- a/src/core/window.c
 +++ b/src/core/window.c
 @@ -65,6 +65,11 @@
@@ -161,7 +161,7 @@ index e2c85a2..691c9e6 100644
  #include "backends/meta-backend-private.h"
  #include "backends/meta-logical-monitor-private.h"
  #include "cogl/cogl.h"
-@@ -989,16 +994,229 @@ meta_window_update_flatpak_id (MetaWindow *window,
+@@ -989,16 +994,234 @@ meta_window_update_flatpak_id (MetaWindow *window,
    return TRUE;
  }
  
@@ -259,28 +259,33 @@ index e2c85a2..691c9e6 100644
 +                 const char   *path,
 +                 GError      **error)
 +{
-+  g_autoptr(GMainLoop) loop = g_main_loop_new (NULL, FALSE);
++  g_autoptr(GMainContext) context = g_main_context_new ();
++  g_autoptr(GMainLoop) loop = g_main_loop_new (context, FALSE);
 +  g_autoptr(GCancellable) cancellable = g_cancellable_new ();
 +  g_autoptr(GBytes) response_body = NULL;
 +  g_autoptr(SoupMessage) msg = NULL;
 +  SendMessageData send_message_data = { .loop = loop, .error = error };
-+  guint timeout_id;
++  GSource *timeout_source;
 +
 +  msg = make_snapd_message (method, path);
 +
 +  /* We really do not want to block here and we should but if we do, let's
 +   * not hang fully.
 +   */
-+  timeout_id =
-+    g_timeout_add_once (25, (GSourceOnceFunc) g_cancellable_cancel, cancellable);
++  timeout_source = g_timeout_source_new (25);
++  g_source_set_callback (timeout_source, (GSourceFunc) g_cancellable_cancel, cancellable, NULL);
++  g_source_attach (timeout_source, context);
++  g_source_unref (timeout_source);
 +
++  g_main_context_push_thread_default (context);
 +  soup_session_send_and_read_async (session, msg, G_PRIORITY_HIGH,
 +                                    cancellable, on_send_message_finished,
 +                                    &send_message_data);
 +  g_main_loop_run (loop);
++  g_main_context_pop_thread_default (context);
 +
 +  if (!g_cancellable_is_cancelled (cancellable))
-+    g_clear_handle_id (&timeout_id, g_source_remove);
++    g_source_destroy (timeout_source);
 +
 +  if (!(response_body = g_steal_pointer (&send_message_data.response_body)))
 +    return NULL;
@@ -393,7 +398,7 @@ index e2c85a2..691c9e6 100644
  
    g_return_val_if_fail (pid != 0, FALSE);
    g_return_val_if_fail (window->sandboxed_app_id == NULL, FALSE);
-@@ -1025,17 +1243,53 @@ meta_window_update_snap_id (MetaWindow *window,
+@@ -1025,17 +1248,53 @@ meta_window_update_snap_id (MetaWindow *window,
    if (contents_end)
      security_label_contents_size = contents_end - contents_start;
  
