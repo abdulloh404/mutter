@@ -14,3 +14,4 @@ ubuntu/workspace-De-prioritize-focusing-desktop-windows.patch
 ubuntu/clutter-Expose-getter-for-global-cursor.patch
 ubuntu/clutter-sprite-Use-overridden-global-cursor-in-invalidate.patch
 ubuntu/wayland-Do-not-track-overridden-cursor.patch
+ubuntu/wayland-popup-Track-wayland-cursor-through-input-only-act.patch
