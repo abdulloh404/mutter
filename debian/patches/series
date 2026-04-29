@@ -15,3 +15,8 @@ ubuntu/clutter-Expose-getter-for-global-cursor.patch
 ubuntu/clutter-sprite-Use-overridden-global-cursor-in-invalidate.patch
 ubuntu/wayland-Do-not-track-overridden-cursor.patch
 ubuntu/wayland-popup-Track-wayland-cursor-through-input-only-act.patch
+tests-dbusmock-templates-colord-Raise-AlreadyExists-when-.patch
+backends-monitor-manager-Update-the-logical-monitor-takin.patch
+backends-color-device-Split-out-the-color-device-setup.patch
+backends-color-device-Reuse-already-known-devices-for-equ.patch
+tests-dbusrunner-Use-sh-to-launch-umockdev-wrapper.patch
