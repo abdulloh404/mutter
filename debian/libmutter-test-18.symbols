@@ -24,6 +24,7 @@ libmutter-test-18.so libmutter-test-18 #MINVER#
  meta_create_test_mouse@Base 49~alpha.1
  meta_crtc_test_disable_gamma_lut@Base 43~rc
  meta_crtc_test_get_type@Base 41.0
+ meta_fake_hotplug@Base 50.2
  meta_find_window_from_title@Base 42~beta
  meta_flush_input@Base 44~beta
  meta_get_current_cursor@Base 50~
@@ -73,6 +74,7 @@ libmutter-test-18.so libmutter-test-18 #MINVER#
  meta_wait_for_monitors_changed@Base 46~beta
  meta_wait_for_paint@Base 42~beta
  meta_wait_for_possible_orientation_change@Base 42~beta
+ meta_wait_for_presented@Base 50.2
  meta_wait_for_uinput_device@Base 48.1
  meta_wait_for_update@Base 48.1
  meta_wait_for_window_shown@Base 47.4

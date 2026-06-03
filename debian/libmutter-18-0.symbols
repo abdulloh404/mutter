@@ -491,6 +491,7 @@ libmutter-18.so.0 libmutter-18-0 #MINVER#
  meta_monitor_manager_get_primary_logical_monitor@Base 43.0
  meta_monitor_manager_get_switch_config@Base 43.0
  meta_monitor_manager_get_type@Base 43.0
+ meta_monitor_manager_is_headless@Base 50.2
  meta_monitor_manager_lid_is_closed_changed@Base 43.0
  meta_monitor_manager_native_get_type@Base 47.0
  meta_monitor_manager_read_current_state@Base 45.1
@@ -836,6 +837,7 @@ libmutter-18.so.0 libmutter-18-0 #MINVER#
  meta_window_config_set_rect@Base 48.0
  meta_window_config_set_size@Base 48.0
  meta_window_delete@Base 43.0
+ meta_window_drag_calculate_window_position@Base 50.2
  meta_window_drag_end@Base 49.0
  meta_window_drag_get_window@Base 49.0
  meta_window_find_monitor_from_frame_rect@Base 43.0
@@ -1503,6 +1505,7 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_event_get_gesture_pinch_scale@Base 43.0
  clutter_event_get_im_delete_length@Base 45.0
  clutter_event_get_im_location@Base 45.0
+ clutter_event_get_im_preedit_hints@Base 50.2
  clutter_event_get_im_preedit_reset_mode@Base 45.0
  clutter_event_get_im_text@Base 45.0
  clutter_event_get_key_code@Base 43.0
@@ -1652,6 +1655,8 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_grid_layout_set_row_homogeneous@Base 43.0
  clutter_grid_layout_set_row_spacing@Base 43.0
  clutter_grid_position_get_type@Base 43.0
+ clutter_input_action_flags_get_type@Base 50.2
+ clutter_input_action_get_type@Base 50.2
  clutter_input_axis_flags_get_type@Base 43.0
  clutter_input_axis_get_type@Base 43.0
  clutter_input_capabilities_get_type@Base 43.0
@@ -1695,6 +1700,7 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_input_focus_set_content_hints@Base 43.0
  clutter_input_focus_set_content_purpose@Base 43.0
  clutter_input_focus_set_cursor_location@Base 43.0
+ clutter_input_focus_set_handled_actions@Base 50.2
  clutter_input_focus_set_input_panel_state@Base 43.0
  clutter_input_focus_set_surrounding@Base 43.0
  clutter_input_method_commit@Base 43.0
@@ -1707,6 +1713,8 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_input_method_request_surrounding@Base 43.0
  clutter_input_method_set_input_panel_state@Base 43.0
  clutter_input_method_set_preedit_text@Base 43.0
+ clutter_input_method_set_preedit_text_with_attrs@Base 50.2
+ clutter_input_method_trigger_action@Base 50.2
  clutter_input_panel_state_get_type@Base 43.0
  clutter_interval_clone@Base 43.0
  clutter_interval_compute@Base 43.0
@@ -1842,6 +1850,7 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_paint_volume_get_origin@Base 43.0
  clutter_paint_volume_get_type@Base 43.0
  clutter_paint_volume_get_width@Base 43.0
+ clutter_paint_volume_scale@Base 50.2
  clutter_paint_volume_set_depth@Base 43.0
  clutter_paint_volume_set_from_allocation@Base 43.0
  clutter_paint_volume_set_height@Base 43.0
@@ -1904,6 +1913,7 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_pointer_a11y_flags_get_type@Base 43.0
  clutter_pointer_a11y_timeout_type_get_type@Base 43.0
  clutter_preedit_reset_mode_get_type@Base 43.0
+ clutter_preedit_style_hint_get_type@Base 50.2
  clutter_press_gesture_get_button@Base 49.0
  clutter_press_gesture_get_cancel_threshold@Base 49.0
  clutter_press_gesture_get_coords@Base 49.0
@@ -2040,6 +2050,7 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_stage_view_get_scale@Base 43.0
  clutter_stage_view_get_transform@Base 47.0
  clutter_stage_view_get_type@Base 43.0
+ clutter_stage_view_has_redraw_clip@Base 50.2
  clutter_stage_view_has_shadowfb@Base 43.0
  clutter_stage_view_notify_presented@Base 43.0
  clutter_stage_view_notify_ready@Base 43.0
@@ -2083,6 +2094,7 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_text_get_cursor_visible@Base 43.0
  clutter_text_get_editable@Base 43.0
  clutter_text_get_ellipsize@Base 43.0
+ clutter_text_get_error_color@Base 50.2
  clutter_text_get_font_description@Base 43.0
  clutter_text_get_font_name@Base 43.0
  clutter_text_get_input_hints@Base 43.0
@@ -2124,6 +2136,7 @@ libmutter-clutter-18.so.0 libmutter-18-0 #MINVER#
  clutter_text_set_cursor_visible@Base 43.0
  clutter_text_set_editable@Base 43.0
  clutter_text_set_ellipsize@Base 43.0
+ clutter_text_set_error_color@Base 50.2
  clutter_text_set_font_description@Base 43.0
  clutter_text_set_font_name@Base 43.0
  clutter_text_set_input_hints@Base 43.0
