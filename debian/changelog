@@ -1,8 +1,10 @@
 mutter (50.2-1) UNRELEASED; urgency=medium
 
   * New upstream release
+  * d/copyright: Update
+  * Standards-Version: 4.7.4 (no changes required)
 
- -- Simon McVittie <smcv@debian.org>  Wed, 03 Jun 2026 09:49:19 +0100
+ -- Simon McVittie <smcv@debian.org>  Wed, 03 Jun 2026 09:57:50 +0100
 
 mutter (50.1-1) experimental; urgency=medium
 
