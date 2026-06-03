@@ -16,17 +16,17 @@ Forwarded: no
  src/tests/clutter/conform/gesture.c   | 24 ++++++++++++++++++++++++
  src/tests/clutter/conform/grab.c      |  6 ++++++
  src/tests/clutter/conform/meson.build |  8 +++++++-
- src/tests/meson.build                 | 16 ++++++++++++++--
+ src/tests/meson.build                 | 15 +++++++++++++--
  src/tests/monitor-tests-common.c      |  6 +++++-
  src/tests/mtk/meson.build             |  1 +
  src/tests/mtk/time-utils-tests.c      |  6 ++++++
- 7 files changed, 63 insertions(+), 4 deletions(-)
+ 7 files changed, 62 insertions(+), 4 deletions(-)
 
 diff --git a/src/tests/clutter/conform/gesture.c b/src/tests/clutter/conform/gesture.c
-index 26ef128..dfa733d 100644
+index b719af9..62fd196 100644
 --- a/src/tests/clutter/conform/gesture.c
 +++ b/src/tests/clutter/conform/gesture.c
-@@ -133,6 +133,12 @@ gesture_state_machine_move_to_waiting (void)
+@@ -132,6 +132,12 @@ gesture_state_machine_move_to_waiting (void)
    ClutterGesture *gesture = CLUTTER_GESTURE (g_object_new (TEST_TYPE_GESTURE, NULL));
    gboolean was_updated;
  
@@ -39,7 +39,7 @@ index 26ef128..dfa733d 100644
    virtual_pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
    now_us = g_get_monotonic_time ();
  
-@@ -193,6 +199,12 @@ gesture_state_machine_move_to_cancelled_while_possible (void)
+@@ -192,6 +198,12 @@ gesture_state_machine_move_to_cancelled_while_possible (void)
    gboolean was_updated;
    ClutterGestureState gesture_state_change;
  
@@ -52,7 +52,7 @@ index 26ef128..dfa733d 100644
    virtual_pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
    now_us = g_get_monotonic_time ();
  
-@@ -241,6 +253,12 @@ gesture_state_machine_move_to_cancelled_on_sequence_cancel (void)
+@@ -240,6 +252,12 @@ gesture_state_machine_move_to_cancelled_on_sequence_cancel (void)
    ClutterGestureState gesture_state_change;
    g_autoptr (ClutterGrab) grab = NULL;
  
@@ -65,7 +65,7 @@ index 26ef128..dfa733d 100644
    virtual_pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
    now_us = g_get_monotonic_time ();
  
-@@ -298,6 +316,12 @@ gesture_multiple_mouse_buttons (void)
+@@ -297,6 +315,12 @@ gesture_multiple_mouse_buttons (void)
    ClutterGesture *gesture = CLUTTER_GESTURE (g_object_new (TEST_TYPE_GESTURE, NULL));
    gboolean was_updated;
  
@@ -122,10 +122,10 @@ index 7cb80a2..8e95bc6 100644
      is_parallel: false,
    )
 diff --git a/src/tests/meson.build b/src/tests/meson.build
-index 474d21a..e27fb30 100644
+index 61745cc..9af563c 100644
 --- a/src/tests/meson.build
 +++ b/src/tests/meson.build
-@@ -658,6 +658,7 @@ test_cases += [
+@@ -660,6 +660,7 @@ test_cases += [
      'name': 'input-capture',
      'suite': 'backends/native',
      'sources': [ 'input-capture-tests.c' ],
@@ -133,11 +133,10 @@ index 474d21a..e27fb30 100644
    },
    {
      'name': 'thread',
-@@ -1122,9 +1123,20 @@ foreach test_case: test_cases
+@@ -1264,8 +1265,18 @@ foreach test_case: test_cases
  
    args = test_case.get('args', [])
  
-+
 +  extra_suites = []
 +
 +  if test_case.get('flaky', false)
@@ -148,14 +147,13 @@ index 474d21a..e27fb30 100644
 +    extra_suites += 'broken'
 +  endif
 +
-   message('test @0@ args: @1@'.format(test_case['name'], args))
    test(test_case['name'], test_executable,
 -    suite: ['core', 'mutter/' + test_case['suite']],
 +    suite: ['core', 'mutter/' + test_case['suite']] + extra_suites,
      args: args,
      env: test_env,
      depends: test_depends,
-@@ -1217,7 +1229,7 @@ stacking_tests = [
+@@ -1366,7 +1377,7 @@ stacking_tests = [
  
  foreach stacking_test: stacking_tests
    test(stacking_test, test_runner,
