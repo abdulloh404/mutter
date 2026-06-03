@@ -1,8 +1,16 @@
 mutter (50.2-1) UNRELEASED; urgency=medium
 
+  [ Simon McVittie ]
   * New upstream release
   * d/copyright: Update
   * Standards-Version: 4.7.4 (no changes required)
+
+  [ Michael R. Crusoe ]
+  * d/control: build-dep on dh_python & dh-sequence-python3 to ensure that
+    "#!/usr/bin/env python3" is rewritten as "#! /usr/bin/python3" as per
+    the Debian Python Policy section 5.1 "Interpreter directive".
+    Tag binary packages mutter-common and mutter-common-bin for the rewrite
+    processing by adding "${python3:Depends}" to their Depends stanzas.
 
  -- Simon McVittie <smcv@debian.org>  Wed, 03 Jun 2026 09:57:50 +0100
 
