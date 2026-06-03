@@ -1493,12 +1493,8 @@ update_move (MetaWindowDrag          *window_drag,
                     }
                   else
                     {
-                      meta_window_maximize_internal (window,
-                                                     META_MAXIMIZE_BOTH,
-                                                     &window->saved_rect);
-                      meta_window_move_to_monitor_internal (window,
-                                                            META_MOVE_RESIZE_USER_ACTION,
-                                                            monitor);
+                      meta_window_set_target_monitor_from_number (window, monitor);
+                      meta_window_maximize (window);
                     }
 
                   window_drag->target_monitor_number = monitor;
@@ -1829,9 +1825,16 @@ end_grab_op (MetaWindowDrag     *window_drag,
         {
           if (window_drag->preview_tile_mode != META_TILE_NONE)
             {
+              MetaWindowConfig *initial_window_config =
+                window_drag->initial_window_config;
+              MtkRectangle *saved_rect = NULL;
+
+              if (meta_window_config_is_floating (initial_window_config))
+                saved_rect = &window_drag->initial_window_pos;
+
               meta_window_tile_internal (window,
                                          window_drag->preview_tile_mode,
-                                         &window_drag->initial_window_pos);
+                                         saved_rect);
             }
           else
             {

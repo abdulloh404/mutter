@@ -65,6 +65,9 @@ typedef struct {
   ClutterVirtualInputDevice *keyboard;
   GHashTable *cloned_windows;
   GHashTable *popups;
+
+  ClutterGrab *grab;
+  ClutterActor *overlay;
 } TestCase;
 
 #define META_SIDE_TEST_CASE_NONE G_MAXINT32
@@ -163,19 +166,29 @@ test_case_dispatch (TestCase *test,
   MetaDisplay *display = meta_context_get_display (test->context);
   MetaCompositor *compositor = meta_display_get_compositor (display);
   MetaLaters *laters = meta_compositor_get_laters (compositor);
+  MetaMonitorManager *monitor_manager =
+    meta_backend_get_monitor_manager (backend);
 
-  /* Wait until we've done any outstanding queued up work.
-   * Though we add this as BEFORE_REDRAW, the iteration that runs the
-   * BEFORE_REDRAW idles will proceed on and do the redraw, so we're
-   * waiting until after *all* frame processing.
-   */
-  meta_laters_add (laters, META_LATER_BEFORE_REDRAW,
-                   test_case_loop_quit,
-                   test,
-                   NULL);
+  if (meta_monitor_manager_is_headless (monitor_manager))
+    {
+      while (g_main_context_iteration (NULL, FALSE))
+        ;
+    }
+  else
+    {
+      /* Wait until we've done any outstanding queued up work.
+       * Though we add this as BEFORE_REDRAW, the iteration that runs the
+       * BEFORE_REDRAW idles will proceed on and do the redraw, so we're
+       * waiting until after *all* frame processing.
+       */
+      meta_laters_add (laters, META_LATER_BEFORE_REDRAW,
+                       test_case_loop_quit,
+                       test,
+                       NULL);
 
-  clutter_stage_schedule_update (CLUTTER_STAGE (stage));
-  g_main_loop_run (test->loop);
+      clutter_stage_schedule_update (CLUTTER_STAGE (stage));
+      g_main_loop_run (test->loop);
+    }
 
   return TRUE;
 }
@@ -709,13 +722,14 @@ str_to_side (const char *str,
 }
 
 static gboolean
-test_case_add_strut (TestCase    *test,
-                     int          x,
-                     int          y,
-                     int          width,
-                     int          height,
-                     MetaSide     side,
-                     GError     **error)
+test_case_add_strut_common (TestCase    *test,
+                            int          x,
+                            int          y,
+                            int          width,
+                            int          height,
+                            MetaSide     side,
+                            gboolean     async,
+                            GError     **error)
 {
   MetaDisplay *display = meta_context_get_display (test->context);
   MetaWorkspaceManager *workspace_manager =
@@ -738,9 +752,24 @@ test_case_add_strut (TestCase    *test,
       meta_workspace_set_builtin_struts (workspace, struts);
     }
 
-  wait_for_signal_emission (display, "workareas-changed");
+  if (!async)
+    wait_for_signal_emission (display, "workareas-changed");
 
   return TRUE;
+}
+
+static gboolean
+test_case_add_strut (TestCase    *test,
+                     int          x,
+                     int          y,
+                     int          width,
+                     int          height,
+                     MetaSide     side,
+                     gboolean     async,
+                     GError     **error)
+{
+  return test_case_add_strut_common (test, x, y, width, height, side,
+                                     async, error);
 }
 
 static gboolean
@@ -1497,6 +1526,37 @@ test_case_do (TestCase    *test,
 
       meta_window_drag_end (window_drag);
     }
+  else if (strcmp (argv[0], "recompute_drag_position") == 0)
+    {
+      MetaTestClient *client;
+      const char *window_id;
+      MetaWindow *window;
+      MetaWindowDrag *window_drag;
+      MtkRectangle frame_rect;
+      int new_x, new_y;
+
+      if (argc != 2)
+        BAD_COMMAND ("usage: %s <client-id>/<window-id>", argv[0]);
+
+      if (!test_case_parse_window_id (test, argv[1], &client, &window_id, error))
+        return FALSE;
+
+      window = meta_test_client_find_window (client, window_id, error);
+      if (!window)
+        return FALSE;
+
+      window_drag =
+        meta_compositor_get_current_window_drag (window->display->compositor);
+      g_assert_nonnull (window_drag);
+      g_assert_true (meta_window_drag_get_window (window_drag) == window);
+
+      meta_window_get_frame_rect (window, &frame_rect);
+      meta_window_drag_calculate_window_position (window_drag,
+                                                  frame_rect.width,
+                                                  frame_rect.height,
+                                                  &new_x,
+                                                  &new_y);
+    }
   else if (strcmp (argv[0], "move") == 0)
     {
       MetaWindow *window;
@@ -1856,20 +1916,38 @@ test_case_do (TestCase    *test,
   else if (g_str_equal (argv[0], "add_strut") ||
            g_str_equal (argv[0], "set_strut"))
     {
-      if (argc < 6 || argc > 7)
+      gboolean is_set_strut;
+      gboolean async = FALSE;
+      const char *monitor_id = NULL;
+      int i;
+
+      if (argc < 6 || argc > 8)
         {
-          BAD_COMMAND ("usage: %s <x> <y> <width> <height> <side> [monitor-id]",
+          BAD_COMMAND ("usage: %s <x> <y> <width> <height> <side> [monitor-id] [async]",
                        argv[0]);
         }
 
-      MetaLogicalMonitor *logical_monitor;
-      const char *monitor_id = argc > 6 ? argv[6] : NULL;
+      for (i = 6; i < argc; i++)
+        {
+          if (g_str_equal (argv[i], "async"))
+            async = TRUE;
+          else if (!monitor_id)
+            monitor_id = argv[i];
+          else
+            {
+              BAD_COMMAND ("usage: %s <x> <y> <width> <height> <side> [monitor-id] [async]",
+                           argv[0]);
+            }
+        }
 
+      MetaLogicalMonitor *logical_monitor;
       logical_monitor = get_logical_monitor (test, monitor_id, error);
       if (!logical_monitor)
         return FALSE;
 
-      if (g_str_equal (argv[0], "set_strut"))
+      is_set_strut = g_str_equal (argv[0], "set_strut");
+
+      if (is_set_strut)
         {
           if (!test_case_clear_struts (test, META_SIDE_TEST_CASE_NONE, error))
             return FALSE;
@@ -1887,7 +1965,7 @@ test_case_do (TestCase    *test,
       if (!str_to_side (argv[5], &side))
         BAD_COMMAND ("Invalid side: %s", argv[5]);
 
-      if (!test_case_add_strut (test, x, y, width, height, side, error))
+      if (!test_case_add_strut (test, x, y, width, height, side, async, error))
         return FALSE;
     }
   else if (strcmp (argv[0], "clear_struts") == 0)
@@ -2355,6 +2433,18 @@ test_case_do (TestCase    *test,
       meta_monitor_manager_reload (monitor_manager);
 
       g_hash_table_insert (test->virtual_monitors, g_strdup (argv[1]), monitor);
+    }
+  else if (strcmp (argv[0], "remove_monitor") == 0)
+    {
+      MetaBackend *backend = meta_context_get_backend (test->context);
+      MetaMonitorManager *monitor_manager =
+        meta_backend_get_monitor_manager (backend);
+
+      if (argc != 2)
+        BAD_COMMAND ("usage: %s <monitor-id>", argv[0]);
+
+      g_hash_table_remove (test->virtual_monitors, g_strdup (argv[1]));
+      meta_monitor_manager_reload (monitor_manager);
     }
   else if (strcmp (argv[0], "set_monitor_order") == 0)
     {
@@ -3092,6 +3182,39 @@ test_case_do (TestCase    *test,
       if (!test_case_wait (test, error))
         return FALSE;
     }
+  else if (strcmp (argv[0], "map_overlay") == 0)
+    {
+      MetaBackend *backend = meta_context_get_backend (test->context);
+      ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+      ClutterActor *actor;
+
+      if (argc != 1)
+        BAD_COMMAND ("usage: %s", argv[0]);
+
+      if (test->overlay)
+        BAD_COMMAND ("Overlay already mapped");
+
+      actor = clutter_actor_new ();
+      g_object_bind_property (G_OBJECT (stage), "size",
+                              G_OBJECT (actor), "size",
+                              G_BINDING_SYNC_CREATE);
+      clutter_actor_set_reactive (actor, TRUE);
+      clutter_actor_insert_child_at_index (CLUTTER_ACTOR (stage), actor, -1);
+
+      test->grab = clutter_stage_grab (stage, actor);
+      test->overlay = actor;
+    }
+  else if (strcmp (argv[0], "unmap_overlay") == 0)
+    {
+      if (argc != 1)
+        BAD_COMMAND ("usage: %s", argv[0]);
+
+      if (!test->overlay)
+        BAD_COMMAND ("Overlay not mapped");
+
+      g_clear_pointer (&test->grab, clutter_grab_dismiss);
+      g_clear_pointer (&test->overlay, clutter_actor_destroy);
+    }
   else
     {
       BAD_COMMAND ("Unknown command %s", argv[0]);
@@ -3111,6 +3234,8 @@ test_case_destroy (TestCase *test,
   GHashTableIter iter;
   gpointer key, value;
   MetaDisplay *display;
+
+  g_clear_pointer (&test->overlay, clutter_actor_destroy);
 
   if (test->cloned_windows)
     {
@@ -3207,11 +3332,24 @@ sanity_check_monitor (MetaWindow *window)
 {
   if (!meta_window_is_hidden (window))
     {
-      MtkRectangle rect;
+      MetaContext *context = meta_display_get_context (window->display);
+      MetaBackend *backend = meta_context_get_backend (context);
+      MetaMonitorManager *monitor_manager =
+        meta_backend_get_monitor_manager (backend);
 
-      g_assert_nonnull (window->monitor);
-      rect = meta_window_config_get_rect (window->config);
-      g_assert_true (mtk_rectangle_overlap (&rect, &window->monitor->rect));
+      if (meta_monitor_manager_is_headless (monitor_manager))
+        {
+          g_assert_null (window->monitor);
+        }
+      else
+        {
+          MtkRectangle rect;
+
+          g_assert_nonnull (window->monitor);
+
+          rect = meta_window_config_get_rect (window->config);
+          g_assert_true (mtk_rectangle_overlap (&rect, &window->monitor->rect));
+        }
     }
 }
 
