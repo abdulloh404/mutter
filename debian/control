@@ -97,7 +97,7 @@ Build-Depends: debhelper-compat (= 13),
                xkb-data,
                xwayland (>= 2:23.1.0),
                zenity,
-Standards-Version: 4.7.3
+Standards-Version: 4.7.4
 Homepage: https://mutter.gnome.org/
 Vcs-Git: https://salsa.debian.org/gnome-team/mutter.git
 Vcs-Browser: https://salsa.debian.org/gnome-team/mutter
