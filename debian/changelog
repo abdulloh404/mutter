@@ -1,9 +1,12 @@
-mutter (50.2-1) UNRELEASED; urgency=medium
+mutter (50.2-1) experimental; urgency=medium
+
+  * Team upload
 
   [ Simon McVittie ]
-  * New upstream release
+  * New upstream stable release
   * d/copyright: Update
   * Standards-Version: 4.7.4 (no changes required)
+  * d/*.symbols: Update
 
   [ Michael R. Crusoe ]
   * d/control: build-dep on dh_python & dh-sequence-python3 to ensure that
@@ -12,7 +15,7 @@ mutter (50.2-1) UNRELEASED; urgency=medium
     Tag binary packages mutter-common and mutter-common-bin for the rewrite
     processing by adding "${python3:Depends}" to their Depends stanzas.
 
- -- Simon McVittie <smcv@debian.org>  Wed, 03 Jun 2026 09:57:50 +0100
+ -- Simon McVittie <smcv@debian.org>  Thu, 04 Jun 2026 09:10:04 +0100
 
 mutter (50.1-1) experimental; urgency=medium
 
