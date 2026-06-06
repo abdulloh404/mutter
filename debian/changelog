@@ -1,3 +1,11 @@
+mutter (50.2-3) UNRELEASED; urgency=medium
+
+  * Mark wayland-subsurface test as flaky.
+    This one seems to be unreliable, particularly on armhf.
+    (Helps: #1121518)
+
+ -- Simon McVittie <smcv@debian.org>  Sat, 06 Jun 2026 11:35:13 +0100
+
 mutter (50.2-2) unstable; urgency=medium
 
   * Team upload
