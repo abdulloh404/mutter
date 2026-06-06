@@ -1,3 +1,10 @@
+mutter (50.2-2) unstable; urgency=medium
+
+  * Team upload
+  * Upload to unstable (transition: #1132301)
+
+ -- Simon McVittie <smcv@debian.org>  Sat, 06 Jun 2026 10:09:30 +0100
+
 mutter (50.2-1) experimental; urgency=medium
 
   * Team upload
