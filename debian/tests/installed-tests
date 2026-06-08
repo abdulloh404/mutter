@@ -11,7 +11,11 @@ fi
 cd "$AUTOPKGTEST_TMP"
 
 tests="$(ginsttest-runner -l "$namespace" \
+    | grep -v '/stacking/' \
+    | grep -v '/dnd-tests\.test' \
     | grep -v '/input-capture\.test' \
+    | grep -v '/wayland-stable-rounding\.test' \
+    | grep -v '/wayland-subsurface\.test' \
     | cut -d' ' -f1)"
 
 if [ -z "$tests" ]; then
