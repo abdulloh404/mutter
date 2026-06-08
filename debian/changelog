@@ -1,10 +1,22 @@
 mutter (50.2-3) UNRELEASED; urgency=medium
 
-  * Mark wayland-subsurface test as flaky.
+  * Team upload
+  * d/p/wayland-Only-schedule-a-single-cursor-location-update.patch
+    d/p/wayland-Drop-semi-temporary-variable.patch:
+    Add patches proposed upstream to avoid (harmless) log spam in some
+    situations (Closes: #1139266)
+  * d/p/workarounds/Mark-several-additional-tests-as-flaky.patch:
+    Mark wayland-subsurface test as flaky.
     This one seems to be unreliable, particularly on armhf.
-    (Helps: #1121518)
+    (Helps: #1121518, #1138999)
+  * d/rules: Ignore build-time test results on armhf.
+    This test suite has never been completely stable, particularly on armhf
+    for whatever reason. The full GNOME UI is not necessarily practically
+    useful on 32-bit systems, but dropping architectures here requires
+    a coordinated transition among several packages, so let's not try to
+    do that at the same time as an ongoing transition. (Closes: #1138999)
 
- -- Simon McVittie <smcv@debian.org>  Sat, 06 Jun 2026 11:35:13 +0100
+ -- Simon McVittie <smcv@debian.org>  Mon, 08 Jun 2026 09:59:34 +0100
 
 mutter (50.2-2) unstable; urgency=medium
 
