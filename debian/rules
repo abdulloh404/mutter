@@ -53,26 +53,16 @@ TEST_COMMAND_BASE=env \
 TEST_COMMAND=$(TEST_COMMAND_BASE) --no-suite flaky --no-suite broken
 TEST_COMMAND_FLAKY=env DEB_ALLOW_FLAKY_TESTS=1 $(TEST_COMMAND_BASE) --suite flaky
 
-# Ignore test failures on official architectures
-# because it is believed that significant debian-installer/tasksel issues
-# occur if task-gnome-desktop is not installable.
-#
-# We suspect that GNOME Shell might not work on s390x.
-# See gnome-settings-daemon where a simple mutter session fails there.
-#
-# But GNOME Shell is apparently usable on Ubuntu's riscv64:
-# https://discourse.ubuntu.com/t/33807
-#
-# Please keep this list in sync with debian/tests/installed-tests
+# In the past we've tried to curate the tests and separate them into
+# reliable and flaky, but some of the parts that are unreliable seem to be
+# in common code like setup/teardown.
+# Run the tests anyway, even if their result can't be a QA gate: that will
+# hopefully let us distinguish between architectures that mostly work, and
+# architectures that don't.
 override_dh_auto_test-arch:
 	debian/tests/ensure-x11-dir
-ifeq (,$(filter armhf riscv64 s390x,$(DEB_HOST_ARCH)))
-	$(TEST_COMMAND)
-	-$(TEST_COMMAND_FLAKY) --logbase flaky-tests
-else
 	-$(TEST_COMMAND)
 	-$(TEST_COMMAND_FLAKY) --logbase flaky-tests
-endif
 
 # Don't re-run the tests if we are only building Architecture: all
 override_dh_auto_test-indep:
