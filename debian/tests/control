@@ -2,6 +2,12 @@ Tests: build
 Depends: @builddeps@
 Restrictions: allow-stderr
 
+Tests: libmutter-18-dev
+Depends: build-essential,
+         libmutter-18-dev,
+         pkgconf,
+Restrictions: allow-stderr superficial
+
 Tests: installed-tests
 Classes: desktop
 Depends: gnome-desktop-testing,
