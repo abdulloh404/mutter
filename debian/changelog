@@ -1,4 +1,4 @@
-mutter (46.2-1ubuntu0.24.04.16) UNRELEASED; urgency=medium
+mutter (46.2-1ubuntu0.24.04.16) noble; urgency=medium
 
   * d/p/window-Replace-winsys_id-for-monitor-matching.patch
     Fix window not restore to the external monitor after replug. (LP: #2156974)
