@@ -77,6 +77,7 @@ libmutter-test-51.so libmutter-test-51 #MINVER#
  meta_wait_for_presented@Base 50.2
  meta_wait_for_uinput_device@Base 48.1
  meta_wait_for_update@Base 48.1
+ meta_wait_for_window_cursor@Base 51~alpha
  meta_wait_for_window_shown@Base 47.4
  meta_wait_test_process@Base 47.4
  meta_wait_wayland_window_reconfigure@Base 49~rc

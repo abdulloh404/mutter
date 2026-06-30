@@ -13,6 +13,9 @@ mutter (51~alpha-1) UNRELEASED; urgency=medium
     - workarounds/Mark-several-additional-tests-as-flaky.patch
     - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
     - workarounds/tests-Skip-thread-priority-test.patch
+  * Update symbol versions:
+    - libmutter-51-0.symbols
+    - libmutter-test-51.symbols
 
  -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
 

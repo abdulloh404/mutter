@@ -33,6 +33,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_backend_inhibit_hw_cursor@Base 48.0
  meta_backend_is_headless@Base 43.0
  meta_backend_is_hw_cursors_inhibited@Base 47.4
+ meta_backend_is_lid_closed@Base 51~alpha
  meta_backend_is_rendering_hardware_accelerated@Base 43.0
  meta_backend_native_get_device_pool@Base 43.0
  meta_backend_native_get_kms@Base 43.0
@@ -350,7 +351,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_kms_device_post_update@Base 45.0
  meta_kms_device_process_update_sync@Base 43.0
  meta_kms_device_uses_monotonic_clock@Base 43.0
- meta_kms_feedback_dispatch_result@Base 45.0
  meta_kms_feedback_unref@Base 44.0
  meta_kms_get_backend@Base 43.0
  meta_kms_get_cursor_manager@Base 45.0
@@ -359,7 +359,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_kms_impl_device_schedule_process@Base 45.0
  meta_kms_impl_device_set_updates_inhibited@Base 50~
  meta_kms_impl_device_simple_get_type@Base 43.0
- meta_kms_inhibit_kernel_thread@Base 45.0
  meta_kms_mode_clone@Base 43.0
  meta_kms_mode_free@Base 43.0
  meta_kms_mode_get_drm_mode@Base 43.0
@@ -372,7 +371,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_kms_plane_get_plane_type@Base 43.0
  meta_kms_plane_is_usable_with@Base 43.0
  meta_kms_run_impl_task_sync@Base 50~
- meta_kms_uninhibit_kernel_thread@Base 45.0
  meta_kms_update_add_page_flip_listener@Base 44.0
  meta_kms_update_add_result_listener@Base 44.0
  meta_kms_update_assign_plane@Base 43.0
@@ -442,11 +440,11 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_monitor_config_store_get_stores_policy@Base 43.0
  meta_monitor_config_store_lookup@Base 43.0
  meta_monitor_config_store_new@Base 43.0
- meta_monitor_config_store_remove@Base 43.0
  meta_monitor_config_store_reset@Base 43.0
  meta_monitor_config_store_set_custom@Base 43.0
  meta_monitor_crtc_to_logical_transform@Base 43.0
  meta_monitor_get_backlight@Base 47.0
+ meta_monitor_get_color_mode_string@Base 51~alpha
  meta_monitor_get_connector@Base 43.0
  meta_monitor_get_connector_type@Base 43.0
  meta_monitor_get_current_mode@Base 43.0
@@ -469,6 +467,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_monitor_get_type@Base 43.0
  meta_monitor_get_vendor@Base 43.0
  meta_monitor_is_active@Base 43.0
+ meta_monitor_is_available@Base 51~alpha
  meta_monitor_is_builtin@Base 49.0
  meta_monitor_is_for_lease@Base 48.0
  meta_monitor_is_primary@Base 44.0
@@ -491,7 +490,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_monitor_manager_get_primary_logical_monitor@Base 43.0
  meta_monitor_manager_get_switch_config@Base 43.0
  meta_monitor_manager_get_type@Base 43.0
- meta_monitor_manager_is_headless@Base 50.2
  meta_monitor_manager_lid_is_closed_changed@Base 43.0
  meta_monitor_manager_native_get_type@Base 47.0
  meta_monitor_manager_read_current_state@Base 45.1
@@ -517,7 +515,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_monitor_spec_equals@Base 43.0
  meta_monitor_spec_free@Base 43.0
  meta_monitor_switch_config_type_get_type@Base 43.0
- meta_monitor_tiled_get_tile_group_id@Base 43.0
  meta_monitor_update_current_mode@Base 49.0
  meta_monitors_config_copy@Base 49.0
  meta_monitors_config_get_switch_config@Base 43.0
@@ -659,7 +656,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_remote_access_handle_stop@Base 43.0
  meta_remote_desktop_session_get_eis@Base 48.0
  meta_remote_desktop_session_get_type@Base 48.0
- meta_remote_desktop_session_request_transfer@Base 48.0
  meta_remove_debug_paint_flag@Base 43.0
  meta_remove_verbose_topic@Base 43.0
  meta_renderer_get_view_for_crtc@Base 43.0
@@ -741,7 +737,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_thread_post_impl_task@Base 45.0
  meta_thread_queue_callback@Base 45.0
  meta_thread_register_callback_context@Base 45.0
- meta_thread_reset_thread_type@Base 45.0
  meta_thread_run_impl_task_sync@Base 45.0
  meta_thread_unregister_callback_context@Base 45.0
  meta_udev_list_drm_devices@Base 44.0
@@ -757,13 +752,12 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_virtual_monitor_get_crtc_mode@Base 43.0
  meta_virtual_monitor_get_output@Base 43.0
  meta_virtual_monitor_info_free@Base 43.0
+ meta_virtual_monitor_info_new_inactive@Base 51~alpha
  meta_virtual_monitor_info_new_simple@Base 50~
  meta_virtual_monitor_set_modes@Base 50~
  meta_wayland_actor_surface_get_actor@Base 43.0
  meta_wayland_client_destroy@Base 49.0
- meta_wayland_client_get_caps@Base 49.0
  meta_wayland_client_get_context@Base 49.0
- meta_wayland_client_get_kind@Base 49.0
  meta_wayland_client_get_pid@Base 49.0
  meta_wayland_client_get_subprocess@Base 49.0
  meta_wayland_client_get_type@Base 43.0
@@ -788,6 +782,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_wayland_keyboard_get_focus_surface@Base 49.0
  meta_wayland_output_get_resources@Base 49.2
  meta_wayland_override_display_name@Base 43.0
+ meta_wayland_pointer_get_cursor@Base 51~alpha
  meta_wayland_pointer_get_focus_surface@Base 49.0
  meta_wayland_surface_get_actor@Base 43.0
  meta_wayland_surface_get_buffer_height@Base 44.0
@@ -809,6 +804,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_window_actor_get_type@Base 43.0
  meta_window_actor_is_destroyed@Base 43.0
  meta_window_actor_paint_to_content@Base 43.0
+ meta_window_actor_paint_to_content_full@Base 51~alpha
  meta_window_actor_queue_frame_drawn@Base 43.0
  meta_window_actor_sync_visibility@Base 43.0
  meta_window_actor_thaw@Base 43.0
@@ -858,7 +854,6 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_window_get_gtk_application_id@Base 43.0
  meta_window_get_gtk_application_object_path@Base 43.0
  meta_window_get_gtk_menubar_object_path@Base 43.0
- meta_window_get_gtk_theme_variant@Base 43.0
  meta_window_get_gtk_unique_bus_name@Base 43.0
  meta_window_get_gtk_window_object_path@Base 43.0
  meta_window_get_icon_geometry@Base 43.0
@@ -1973,12 +1968,10 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_seat_warp_pointer@Base 43.0
  clutter_settings_get_default@Base 43.0
  clutter_settings_get_type@Base 43.0
- clutter_shader_effect_get_program@Base 43.0
- clutter_shader_effect_get_shader@Base 43.0
  clutter_shader_effect_get_type@Base 43.0
- clutter_shader_effect_new@Base 43.0
- clutter_shader_effect_set_shader_source@Base 43.0
+ clutter_shader_effect_new_with_snippet@Base 51~alpha
  clutter_shader_effect_set_uniform@Base 43.0
+ clutter_shader_effect_set_uniform_float@Base 51~alpha
  clutter_shader_effect_set_uniform_value@Base 43.0
  clutter_shader_float_get_type@Base 43.0
  clutter_shader_int_get_type@Base 43.0
@@ -2000,7 +1993,6 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_sprite_get_type@Base 49.0
  clutter_sprite_invalidate_cursor@Base 50~
  clutter_sprite_role_get_type@Base 50~
- clutter_stage_capture_view_into@Base 43.0
  clutter_stage_clear_stage_views@Base 43.0
  clutter_stage_ensure_viewport@Base 43.0
  clutter_stage_foreach_sprite@Base 49.0
@@ -2023,6 +2015,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_stage_paint_to_buffer@Base 43.0
  clutter_stage_paint_to_content@Base 43.0
  clutter_stage_paint_to_framebuffer@Base 43.0
+ clutter_stage_paint_to_framebuffer_clipped@Base 51~alpha
  clutter_stage_paint_view@Base 43.0
  clutter_stage_peek_stage_views@Base 43.0
  clutter_stage_process_event@Base 45.0
@@ -2271,8 +2264,6 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  _cogl_onscreen_notify_frame_sync@Base 43.0
  _cogl_system_error_quark@Base 43.0
  _cogl_texture_set_region@Base 43.0
- _cogl_winsys_egl_ensure_current@Base 43.0
- _cogl_winsys_egl_make_current@Base 43.0
  _cogl_winsys_error_quark@Base 43.0
  cogl_atlas_add_reorganize_callback@Base 47.0
  cogl_atlas_get_type@Base 46.0
@@ -2329,18 +2320,21 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_color_premultiply@Base 43.0
  cogl_color_to_hsl@Base 43.0
  cogl_color_to_string@Base 47.0
+ cogl_context_egl_get_gl_blend_enable_cache@Base 51~alpha
+ cogl_context_egl_get_type@Base 51~alpha
+ cogl_context_egl_new@Base 51~alpha
  cogl_context_flush@Base 47.0
  cogl_context_get_display@Base 43.0
  cogl_context_get_driver@Base 50~
  cogl_context_get_egl_display@Base 47.0
- cogl_context_get_latest_sync_fd@Base 46.1
  cogl_context_get_named_pipeline@Base 43.0
+ cogl_context_get_pipeline_cache@Base 51~alpha
  cogl_context_get_rectangle_indices@Base 48.0
  cogl_context_get_renderer@Base 43.0
  cogl_context_get_type@Base 46.0
  cogl_context_has_winsys_feature@Base 47.0
- cogl_context_new@Base 43.0
  cogl_context_set_named_pipeline@Base 43.0
+ cogl_context_set_winsys_feature@Base 51~alpha
  cogl_cpu_caps@Base 46.0
  cogl_depth_state_init@Base 43.0
  cogl_depth_state_set_range@Base 43.0
@@ -2349,9 +2343,16 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_depth_state_set_write_enabled@Base 43.0
  cogl_depth_test_function_get_type@Base 48.0
  cogl_display_egl_determine_attributes@Base 46.0
+ cogl_display_egl_ensure_current@Base 51~alpha
+ cogl_display_egl_get_dummy_surface@Base 51~alpha
+ cogl_display_egl_get_egl_config@Base 51~alpha
+ cogl_display_egl_get_egl_context@Base 51~alpha
+ cogl_display_egl_get_type@Base 51~alpha
+ cogl_display_egl_make_current@Base 51~alpha
+ cogl_display_egl_new@Base 51~alpha
+ cogl_display_egl_set_dummy_surface@Base 51~alpha
  cogl_display_get_renderer@Base 43.0
  cogl_display_get_type@Base 46.0
- cogl_display_new@Base 43.0
  cogl_display_setup@Base 43.0
  cogl_dma_buf_handle_free@Base 43.0
  cogl_dma_buf_handle_get_bpp@Base 43.0
@@ -2393,6 +2394,7 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_frame_info_new@Base 43.0
  cogl_framebuffer_allocate@Base 43.0
  cogl_framebuffer_blit@Base 48.0
+ cogl_framebuffer_blit_region@Base 51~alpha
  cogl_framebuffer_clear4f@Base 43.0
  cogl_framebuffer_clear@Base 43.0
  cogl_framebuffer_discard_buffers@Base 43.0
@@ -2441,12 +2443,10 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_framebuffer_set_viewport@Base 43.0
  cogl_framebuffer_transform@Base 43.0
  cogl_framebuffer_translate@Base 43.0
- cogl_glib_source_new@Base 43.0
  cogl_graphene_matrix_project_point@Base 43.0
  cogl_graphene_matrix_project_points_f3@Base 48.0
  cogl_graphene_matrix_transform_points@Base 43.0
  cogl_half_to_float_slow@Base 46.0
- cogl_half_to_unorm8@Base 46.0
  cogl_index_buffer_get_type@Base 46.0
  cogl_index_buffer_new@Base 43.0
  cogl_indices_get_buffer@Base 43.0
@@ -2494,7 +2494,6 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_onscreen_pop_head_frame_info@Base 43.0
  cogl_onscreen_queue_damage_region@Base 43.0
  cogl_onscreen_remove_frame_callback@Base 43.0
- cogl_onscreen_swap_buffers@Base 43.0
  cogl_onscreen_swap_buffers_with_damage@Base 43.0
  cogl_onscreen_swap_region@Base 43.0
  cogl_param_color_get_type@Base 47.0
@@ -2522,7 +2521,6 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_pipeline_get_point_size@Base 43.0
  cogl_pipeline_get_type@Base 46.0
  cogl_pipeline_get_uniform_location@Base 43.0
- cogl_pipeline_get_user_program@Base 43.0
  cogl_pipeline_has_capability@Base 47.0
  cogl_pipeline_new@Base 43.0
  cogl_pipeline_remove_layer@Base 43.0
@@ -2552,7 +2550,6 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_pipeline_set_uniform_float@Base 43.0
  cogl_pipeline_set_uniform_int@Base 43.0
  cogl_pipeline_set_uniform_matrix@Base 43.0
- cogl_pipeline_set_user_program@Base 43.0
  cogl_pipeline_vertend_glsl_get_shader_state@Base 43.0
  cogl_pixel_buffer_get_type@Base 46.0
  cogl_pixel_buffer_new@Base 43.0
@@ -2572,35 +2569,27 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_primitive_set_first_vertex@Base 43.0
  cogl_primitive_set_indices@Base 43.0
  cogl_primitive_set_n_vertices@Base 43.0
- cogl_program_attach_shader@Base 43.0
- cogl_program_get_type@Base 46.0
- cogl_program_get_uniform_location@Base 43.0
- cogl_program_link@Base 43.0
- cogl_program_new@Base 47.0
- cogl_program_set_uniform_1f@Base 43.0
- cogl_program_set_uniform_1i@Base 43.0
- cogl_program_set_uniform_float@Base 43.0
- cogl_program_set_uniform_int@Base 43.0
- cogl_program_set_uniform_matrix@Base 43.0
  cogl_read_pixels_flags_get_type@Base 48.0
  cogl_renderer_bind_api@Base 43.0
  cogl_renderer_connect@Base 43.0
  cogl_renderer_create_dma_buf@Base 43.0
+ cogl_renderer_egl_get_edisplay@Base 51~alpha
+ cogl_renderer_egl_get_sync@Base 51~alpha
+ cogl_renderer_egl_get_type@Base 51~alpha
+ cogl_renderer_egl_has_feature@Base 51~alpha
+ cogl_renderer_egl_new@Base 51~alpha
+ cogl_renderer_egl_set_edisplay@Base 51~alpha
  cogl_renderer_error_get_type@Base 48.0
  cogl_renderer_error_quark@Base 43.0
  cogl_renderer_get_driver_id@Base 48.0
  cogl_renderer_get_implicit_drm_modifier@Base 48.0
+ cogl_renderer_get_latest_sync_fd@Base 51~alpha
  cogl_renderer_get_proc_address@Base 47.0
  cogl_renderer_get_type@Base 46.0
- cogl_renderer_get_winsys@Base 49.0
- cogl_renderer_get_winsys_data@Base 50~
  cogl_renderer_is_dma_buf_supported@Base 43.0
  cogl_renderer_is_implicit_drm_modifier@Base 48.0
- cogl_renderer_new@Base 43.0
  cogl_renderer_query_drm_modifiers@Base 48.0
- cogl_renderer_set_custom_winsys@Base 43.0
- cogl_renderer_set_driver@Base 48.0
- cogl_renderer_set_winsys_data@Base 50~
+ cogl_renderer_set_driver_id@Base 51~alpha
  cogl_scanout_buffer_get_type@Base 46.0
  cogl_scanout_copy_to_framebuffer@Base 50~
  cogl_scanout_error_get_type@Base 48.0
@@ -2614,11 +2603,6 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_scanout_set_src_rect@Base 46.0
  cogl_set_tracing_disabled_on_thread@Base 43.0
  cogl_set_tracing_enabled_on_thread@Base 43.0
- cogl_shader_get_shader_type@Base 46.0
- cogl_shader_get_type@Base 43.0
- cogl_shader_new@Base 47.0
- cogl_shader_source@Base 43.0
- cogl_shader_type_get_type@Base 48.0
  cogl_snippet_get_declarations@Base 43.0
  cogl_snippet_get_hook@Base 43.0
  cogl_snippet_get_post@Base 43.0
@@ -2641,7 +2625,6 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_texture_2d_new_from_bitmap@Base 43.0
  cogl_texture_2d_new_from_data@Base 43.0
  cogl_texture_2d_new_from_egl_image@Base 47.0
- cogl_texture_2d_new_from_egl_image_external@Base 43.0
  cogl_texture_2d_new_with_format@Base 44.0
  cogl_texture_2d_new_with_size@Base 43.0
  cogl_texture_2d_set_auto_mipmap@Base 48.0
@@ -2677,14 +2660,11 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  (arch=amd64 arm64 armhf loong64 ppc64el riscv64 s390x)cogl_trace_set_counter_double@Base 47.0
  (arch=amd64 arm64 armhf loong64 ppc64el riscv64 s390x)cogl_trace_set_counter_int@Base 47.0
  (arch=amd64 arm64 armhf loong64 ppc64el riscv64 s390x)cogl_trace_thread_data@Base 43.0
- cogl_uint16_div_64k_to_half@Base 46.0
  cogl_value_get_color@Base 47.0
  cogl_value_set_color@Base 47.0
  cogl_vertices_mode_get_type@Base 48.0
  cogl_winding_get_type@Base 48.0
- cogl_winsys_egl_get_type@Base 50~
  cogl_winsys_feature_get_type@Base 48.0
- cogl_winsys_get_type@Base 50~
 libmutter-mtk-51.so.0 libmutter-51-0 #MINVER#
 * Build-Depends-Package: libmutter-51-dev
  mtk_anonymous_file_close_fd@Base 49.0
