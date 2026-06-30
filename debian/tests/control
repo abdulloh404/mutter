@@ -2,14 +2,14 @@ Tests: build
 Depends: @builddeps@
 Restrictions: allow-stderr
 
-Tests: libmutter-18-dev
+Tests: libmutter-51-dev
 Depends: build-essential,
-         libmutter-18-dev,
+         libmutter-51-dev,
          pkgconf,
 Restrictions: allow-stderr superficial
 
 Tests: installed-tests
 Classes: desktop
 Depends: gnome-desktop-testing,
-         mutter-18-tests
+         mutter-51-tests
 Restrictions: allow-stderr flaky skippable

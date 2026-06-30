@@ -1,5 +1,5 @@
-libmutter-test-18.so libmutter-test-18 #MINVER#
-* Build-Depends-Package: libmutter-18-dev
+libmutter-test-51.so libmutter-test-51 #MINVER#
+* Build-Depends-Package: libmutter-51-dev
  meta_async_waiter_destroy@Base 41.0
  meta_async_waiter_new@Base 41.0
  meta_async_waiter_process_x11_event@Base 41.0

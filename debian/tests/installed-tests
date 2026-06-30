@@ -2,7 +2,7 @@
 
 set -eu
 
-namespace=mutter-18/
+namespace=mutter-51/
 
 if [ -z "${HOME-}" ] || ! [ -w "${HOME}" ]; then
     export HOME="${AUTOPKGTEST_TMP}"

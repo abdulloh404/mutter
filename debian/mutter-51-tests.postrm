@@ -1,0 +1,14 @@
+#!/bin/sh
+
+set -e
+
+case "$1" in
+    (purge)
+        rm -f /usr/share/mutter-51/tests/gschemas.compiled
+        rmdir -p --ignore-fail-on-non-empty /usr/share/mutter-51/tests
+        ;;
+esac
+
+#DEBHELPER#
+
+# vim:set sts=4 sw=4 et:
