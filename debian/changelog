@@ -2,6 +2,10 @@ mutter (51~alpha-1) UNRELEASED; urgency=medium
 
   * New upstream release 51.alpha
   * Bump the Mutter API/ABI from 18 to 51.
+  * Update build dependencies:
+    - Drop deprecated libnvidia-egl-wayland support - GBM only now.
+    - Udev is no longer optional.
+    - Bump wayland-protocols requirement to 1.48.
 
  -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
 
