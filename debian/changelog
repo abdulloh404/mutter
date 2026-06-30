@@ -6,6 +6,9 @@ mutter (51~alpha-1) UNRELEASED; urgency=medium
     - Drop deprecated libnvidia-egl-wayland support - GBM only now.
     - Udev is no longer optional.
     - Bump wayland-protocols requirement to 1.48.
+  * Drop upstreamed patches:
+    - wayland-Drop-semi-temporary-variable.patch
+    - wayland-Only-schedule-a-single-cursor-location-update.patch
 
  -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
 
