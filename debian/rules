@@ -10,7 +10,7 @@ export DPKG_GENSYMBOLS_CHECK_LEVEL = 4
 
 # Following upstream method to compute the API version
 MUTTER_MAJOR_VERSION = $(shell echo $(DEB_VERSION_UPSTREAM) | sed 's/[~.].*//')
-MUTTER_API_VERSION = $(shell echo $$(( $(MUTTER_MAJOR_VERSION) - 32 )) )
+MUTTER_API_VERSION = $(MUTTER_MAJOR_VERSION)
 MUTTER_SONAME = 0
 
 export MUTTER_API_VERSION
