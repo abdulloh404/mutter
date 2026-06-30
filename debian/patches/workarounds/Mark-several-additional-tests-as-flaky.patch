@@ -122,10 +122,10 @@ index 7cb80a2..8e95bc6 100644
      is_parallel: false,
    )
 diff --git a/src/tests/meson.build b/src/tests/meson.build
-index 61745cc..ccc0e4a 100644
+index c7ce58f..7a0f97c 100644
 --- a/src/tests/meson.build
 +++ b/src/tests/meson.build
-@@ -660,6 +660,7 @@ test_cases += [
+@@ -661,6 +661,7 @@ test_cases += [
      'name': 'input-capture',
      'suite': 'backends/native',
      'sources': [ 'input-capture-tests.c' ],
@@ -133,7 +133,7 @@ index 61745cc..ccc0e4a 100644
    },
    {
      'name': 'thread',
-@@ -1001,6 +1002,7 @@ wayland_test_cases = [
+@@ -992,6 +993,7 @@ wayland_test_cases = [
    {
      'name': 'wayland-subsurface',
      'suite': 'wayland',
@@ -141,7 +141,7 @@ index 61745cc..ccc0e4a 100644
      'sources': [
        'wayland-subsurface-tests.c',
        wayland_test_utils,
-@@ -1264,8 +1266,18 @@ foreach test_case: test_cases
+@@ -1255,8 +1257,18 @@ foreach test_case: test_cases
  
    args = test_case.get('args', [])
  
@@ -161,7 +161,7 @@ index 61745cc..ccc0e4a 100644
      args: args,
      env: test_env,
      depends: test_depends,
-@@ -1366,7 +1378,7 @@ stacking_tests = [
+@@ -1359,7 +1371,7 @@ stacking_tests = [
  
  foreach stacking_test: stacking_tests
    test(stacking_test, test_runner,

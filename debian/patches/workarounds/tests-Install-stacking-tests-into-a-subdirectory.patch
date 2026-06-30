@@ -13,10 +13,10 @@ Forwarded: not-needed, workaround
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/src/tests/meson.build b/src/tests/meson.build
-index ccc0e4a..a4eb5aa 100644
+index 7a0f97c..a0902f0 100644
 --- a/src/tests/meson.build
 +++ b/src/tests/meson.build
-@@ -1510,7 +1510,7 @@ if have_installed_tests
+@@ -1503,7 +1503,7 @@ if have_installed_tests
        output: stacking_test + '.test',
        configuration: stacking_installed_tests_cdata,
        install: true,

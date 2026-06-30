@@ -9,6 +9,10 @@ mutter (51~alpha-1) UNRELEASED; urgency=medium
   * Drop upstreamed patches:
     - wayland-Drop-semi-temporary-variable.patch
     - wayland-Only-schedule-a-single-cursor-location-update.patch
+  * Refresh patches:
+    - workarounds/Mark-several-additional-tests-as-flaky.patch
+    - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
+    - workarounds/tests-Skip-thread-priority-test.patch
 
  -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
 

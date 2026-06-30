@@ -17,10 +17,10 @@ https://wiki.debian.org/ArchitectureSpecificsMemo
  1 file changed, 5 insertions(+)
 
 diff --git a/src/tests/native-thread.c b/src/tests/native-thread.c
-index 78fa0b8..4ca9c2f 100644
+index 4b6ab18..18bb10b 100644
 --- a/src/tests/native-thread.c
 +++ b/src/tests/native-thread.c
-@@ -1150,6 +1150,11 @@ assert_thread_levels (uint32_t expected_priority,
+@@ -1082,6 +1082,11 @@ assert_thread_levels (uint32_t expected_priority,
    uint32_t priority = UINT32_MAX;
    int32_t nice_level = INT32_MAX;
  
