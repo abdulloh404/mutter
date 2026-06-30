@@ -201,7 +201,6 @@ typedef struct
   MetaConfigStore pending_store;
   GList *stores;
 
-  gboolean enable_dbus_set;
   gboolean enable_dbus;
 
   ParserState unknown_state_root;
@@ -703,8 +702,7 @@ finish_monitor_spec (ConfigParser *parser)
     case STATE_MONITOR:
       {
         parser->current_monitor_config->monitor_spec =
-          parser->current_monitor_spec;
-        parser->current_monitor_spec = NULL;
+          g_steal_pointer (&parser->current_monitor_spec);
 
         return;
       }
@@ -1416,8 +1414,7 @@ handle_end_element (GMarkupParseContext  *context,
           return;
 
         parser->current_monitor_config->mode_spec =
-          parser->current_monitor_mode_spec;
-        parser->current_monitor_mode_spec = NULL;
+          g_steal_pointer (&parser->current_monitor_mode_spec);
 
         parser->state = STATE_MONITOR;
         return;
@@ -1667,7 +1664,6 @@ handle_end_element (GMarkupParseContext  *context,
           {
             parser->config_store->has_dbus_policy = TRUE;
             parser->config_store->policy.enable_dbus = parser->enable_dbus;
-            parser->enable_dbus_set = FALSE;
           }
         else
           {
@@ -2122,7 +2118,6 @@ handle_text (GMarkupParseContext *context,
 
     case STATE_DBUS:
       {
-        parser->enable_dbus_set = TRUE;
         read_bool (text, text_len,
                    &parser->enable_dbus,
                    error);
@@ -2488,7 +2483,7 @@ saved_cb (GObject      *object,
           gpointer      user_data)
 {
   SaveData *data = user_data;
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
 
   if (!g_file_replace_contents_finish (G_FILE (object), result, NULL, &error))
     {
@@ -2498,7 +2493,6 @@ saved_cb (GObject      *object,
           g_clear_object (&data->config_store->save_cancellable);
         }
 
-      g_error_free (error);
     }
   else
     {
@@ -2513,7 +2507,7 @@ saved_cb (GObject      *object,
 static void
 meta_monitor_config_store_save_sync (MetaMonitorConfigStore *config_store)
 {
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
   GFile *file;
   GString *buffer;
 
@@ -2532,11 +2526,7 @@ meta_monitor_config_store_save_sync (MetaMonitorConfigStore *config_store)
                                 NULL,
                                 NULL,
                                 &error))
-    {
-      g_warning ("Saving monitor configuration failed: %s",
-                 error->message);
-      g_error_free (error);
-    }
+    g_warning ("Saving monitor configuration failed: %s", error->message);
 
   g_string_free (buffer, TRUE);
 }
@@ -2612,16 +2602,6 @@ meta_monitor_config_store_add (MetaMonitorConfigStore *config_store,
 {
   g_hash_table_replace (config_store->configs,
                         config->key, g_object_ref (config));
-
-  if (!is_system_config (config))
-    maybe_save_configs (config_store);
-}
-
-void
-meta_monitor_config_store_remove (MetaMonitorConfigStore *config_store,
-                                  MetaMonitorsConfig     *config)
-{
-  g_hash_table_remove (config_store->configs, config->key);
 
   if (!is_system_config (config))
     maybe_save_configs (config_store);
@@ -2816,7 +2796,7 @@ meta_monitor_config_store_reset (MetaMonitorConfigStore *config_store)
   g_autoptr (GHashTable) user_configs = NULL;
   const char * const *system_dirs;
   char *user_file_path;
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
   gboolean should_save_configs = FALSE;
 
   g_clear_object (&config_store->user_file);
@@ -2880,7 +2860,6 @@ meta_monitor_config_store_reset (MetaMonitorConfigStore *config_store)
         {
           g_warning ("Failed to read monitors config file '%s': %s",
                      user_file_path, error->message);
-          g_error_free (error);
         }
     }
 

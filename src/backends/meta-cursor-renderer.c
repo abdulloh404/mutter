@@ -66,8 +66,6 @@ struct _MetaCursorRendererPrivate
   MetaOverlay *stage_overlay;
   gboolean needs_overlay;
   gulong after_paint_handler_id;
-
-  GList *hw_cursor_inhibitors;
 };
 typedef struct _MetaCursorRendererPrivate MetaCursorRendererPrivate;
 
@@ -583,21 +581,13 @@ meta_cursor_renderer_set_sprite (MetaCursorRenderer *renderer,
   if (priv->sprite)
     {
       cursor = clutter_sprite_get_cursor (sprite);
-      meta_cursor_renderer_update_cursor (renderer, cursor);
+      meta_cursor_renderer_update_position (renderer);
+      meta_cursor_renderer_set_cursor (renderer, cursor);
     }
   else
     {
-      meta_cursor_renderer_update_cursor (renderer, NULL);
+      meta_cursor_renderer_set_cursor (renderer, NULL);
     }
-}
-
-MetaBackend *
-meta_cursor_renderer_get_backend (MetaCursorRenderer *renderer)
-{
-  MetaCursorRendererPrivate *priv =
-    meta_cursor_renderer_get_instance_private (renderer);
-
-  return priv->backend;
 }
 
 gboolean

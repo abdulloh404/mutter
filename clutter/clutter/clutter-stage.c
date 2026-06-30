@@ -79,15 +79,12 @@
 
 typedef struct _PickRecord
 {
-  graphene_point_t vertex[4];
   ClutterActor *actor;
-  int clip_stack_top;
 } PickRecord;
 
 typedef struct _PickClipRecord
 {
   int prev;
-  graphene_point_t vertex[4];
 } PickClipRecord;
 
 typedef struct _ClutterStagePrivate
@@ -106,8 +103,6 @@ typedef struct _ClutterStagePrivate
   GQueue *event_queue;
 
   GSList *pending_relayouts;
-
-  int update_freeze_count;
 
   gboolean update_scheduled;
 
@@ -132,7 +127,6 @@ static GParamSpec *obj_props[PROP_LAST] = { NULL, };
 
 enum
 {
-  DELETE_EVENT,
   BEFORE_UPDATE,
   PREPARE_FRAME,
   BEFORE_PAINT,
@@ -780,8 +774,7 @@ _clutter_stage_process_queued_events (ClutterStage *stage)
 
   /* Steal events before starting processing to avoid reentrancy
    * issues */
-  events = priv->event_queue->head;
-  priv->event_queue->head = NULL;
+  events = g_steal_pointer (&priv->event_queue->head);
   priv->event_queue->tail = NULL;
   priv->event_queue->length = 0;
 
@@ -1211,7 +1204,7 @@ clutter_stage_constructed (GObject *gobject)
   ClutterStagePrivate *priv;
   ClutterStageWindow *impl;
   ClutterSeat *seat;
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
 
   /* a stage is a top-level object */
   CLUTTER_SET_PRIVATE_FLAGS (self, CLUTTER_IS_TOPLEVEL);
@@ -1233,7 +1226,6 @@ clutter_stage_constructed (GObject *gobject)
         {
           g_critical ("Unable to create a new stage implementation: %s",
                       error->message);
-          g_error_free (error);
         }
       else
         g_critical ("Unable to create a new stage implementation.");
@@ -2615,16 +2607,17 @@ clutter_stage_get_capture_final_size (ClutterStage *stage,
 }
 
 void
-clutter_stage_paint_to_framebuffer (ClutterStage       *stage,
-                                    CoglFramebuffer    *framebuffer,
-                                    const MtkRectangle *rect,
-                                    float               scale,
-                                    ClutterColorState  *color_state,
-                                    ClutterPaintFlag    paint_flags)
+clutter_stage_paint_to_framebuffer_clipped (ClutterStage       *stage,
+                                            CoglFramebuffer    *framebuffer,
+                                            const MtkRectangle *rect,
+                                            float               scale,
+                                            ClutterColorState  *color_state,
+                                            const MtkRegion    *redraw_clip,
+                                            ClutterPaintFlag    paint_flags)
 {
   ClutterStagePrivate *priv = clutter_stage_get_instance_private (stage);
   ClutterPaintContext *paint_context;
-  g_autoptr (MtkRegion) redraw_clip = NULL;
+  g_autoptr (MtkRegion) intersection = NULL;
 
   COGL_TRACE_BEGIN_SCOPED (PaintToFramebuffer,
                            "Clutter::Stage::paint_to_framebuffer()");
@@ -2637,14 +2630,17 @@ clutter_stage_paint_to_framebuffer (ClutterStage       *stage,
       cogl_framebuffer_clear (framebuffer, COGL_BUFFER_BIT_COLOR, &clear_color);
     }
 
-  redraw_clip = mtk_region_create_rectangle (rect);
+  intersection = mtk_region_create_rectangle (rect);
+
+  if (redraw_clip)
+    mtk_region_intersect (intersection, redraw_clip);
 
   if (!color_state)
     color_state = clutter_actor_get_color_state (CLUTTER_ACTOR (stage));
 
   paint_context =
     clutter_paint_context_new_for_framebuffer (framebuffer,
-                                               redraw_clip,
+                                               intersection,
                                                paint_flags,
                                                color_state);
 
@@ -2661,6 +2657,23 @@ clutter_stage_paint_to_framebuffer (ClutterStage       *stage,
   clutter_paint_context_destroy (paint_context);
 
   cogl_framebuffer_flush (framebuffer);
+}
+
+void
+clutter_stage_paint_to_framebuffer (ClutterStage       *stage,
+                                    CoglFramebuffer    *framebuffer,
+                                    const MtkRectangle *rect,
+                                    float               scale,
+                                    ClutterColorState  *color_state,
+                                    ClutterPaintFlag    paint_flags)
+{
+  clutter_stage_paint_to_framebuffer_clipped (stage,
+                                              framebuffer,
+                                              rect,
+                                              scale,
+                                              color_state,
+                                              NULL,
+                                              paint_flags);
 }
 
 /**
@@ -2803,57 +2816,6 @@ clutter_stage_paint_to_content (ClutterStage        *stage,
 
   return clutter_texture_content_new_from_texture (cogl_offscreen_get_texture (offscreen),
                                                    NULL);
-}
-
-void
-clutter_stage_capture_view_into (ClutterStage     *stage,
-                                 ClutterStageView *view,
-                                 MtkRectangle     *rect,
-                                 uint8_t          *data,
-                                 int               stride)
-{
-  CoglFramebuffer *framebuffer;
-  ClutterBackend *backend;
-  ClutterContext *clutter_context;
-  CoglContext *context;
-  CoglBitmap *bitmap;
-  MtkRectangle view_layout;
-  float view_scale;
-  float texture_width;
-  float texture_height;
-
-  g_return_if_fail (CLUTTER_IS_STAGE (stage));
-
-  framebuffer = clutter_stage_view_get_framebuffer (view);
-
-  clutter_stage_view_get_layout (view, &view_layout);
-
-  if (!rect)
-    rect = &view_layout;
-
-  view_scale = clutter_stage_view_get_scale (view);
-  texture_width = roundf (rect->width * view_scale);
-  texture_height = roundf (rect->height * view_scale);
-
-  clutter_context = clutter_actor_get_context (CLUTTER_ACTOR (stage));
-  backend = clutter_context_get_backend (clutter_context);
-  context = clutter_backend_get_cogl_context (backend);
-  bitmap = cogl_bitmap_new_for_data (context,
-                                     (int) texture_width,
-                                     (int) texture_height,
-                                     COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
-                                     stride,
-                                     data);
-
-  cogl_framebuffer_read_pixels_into_bitmap (framebuffer,
-                                            (int) roundf ((rect->x -
-                                                           view_layout.x) * view_scale),
-                                            (int) roundf ((rect->y -
-                                                           view_layout.y) * view_scale),
-                                            COGL_READ_PIXELS_COLOR_BUFFER,
-                                            bitmap);
-
-  g_object_unref (bitmap);
 }
 
 /**
@@ -3533,7 +3495,13 @@ clutter_stage_update_device_for_event (ClutterStage *stage,
                                        source_device, time_ms);
       clutter_backend_destroy_sprite (clutter_backend, sprite);
     }
-  else
+  else if (event_type == CLUTTER_PROXIMITY_OUT)
+    {
+      sprite = clutter_backend_get_sprite (clutter_backend, stage, event);
+      clutter_sprite_get_coords (sprite, &point);
+      clutter_sprite_update (sprite, point, NULL);
+    }
+  else if (event_type != CLUTTER_PROXIMITY_IN)
     {
       g_assert (device_type != CLUTTER_KEYBOARD_DEVICE &&
                 device_type != CLUTTER_PAD_DEVICE);
@@ -3543,14 +3511,14 @@ clutter_stage_update_device_for_event (ClutterStage *stage,
 
       sprite = clutter_backend_get_sprite (clutter_backend, stage, event);
 
+      clutter_focus_update_from_event (CLUTTER_FOCUS (sprite), event);
+
       clutter_stage_pick_and_update_sprite (stage,
                                             sprite,
                                             source_device,
                                             CLUTTER_DEVICE_UPDATE_NONE,
                                             point,
                                             time_ms);
-
-      clutter_focus_update_from_event (CLUTTER_FOCUS (sprite), event);
     }
 }
 
@@ -3564,6 +3532,9 @@ update_devices_in_view_foreach_cb (ClutterStage  *stage,
 
   /* touchpoints are implicitly grabbed */
   if (clutter_sprite_get_role (sprite) == CLUTTER_SPRITE_ROLE_TOUCHPOINT)
+    return TRUE;
+
+  if (!clutter_focus_get_current_actor (CLUTTER_FOCUS (sprite)))
     return TRUE;
 
   clutter_sprite_get_coords (sprite, &coords);

@@ -38,10 +38,9 @@ typedef enum
   META_WAYLAND_PENDING_STATE_INPUT_RECT       = 1 << 0,
   META_WAYLAND_PENDING_STATE_CONTENT_TYPE     = 1 << 1,
   META_WAYLAND_PENDING_STATE_SURROUNDING_TEXT = 1 << 2,
-  META_WAYLAND_PENDING_STATE_CHANGE_CAUSE     = 1 << 3,
-  META_WAYLAND_PENDING_STATE_ENABLED          = 1 << 4,
-  META_WAYLAND_PENDING_STATE_ACTIONS          = 1 << 5,
-  META_WAYLAND_PENDING_STATE_PANEL_VISIBILITY = 1 << 6,
+  META_WAYLAND_PENDING_STATE_ENABLED          = 1 << 3,
+  META_WAYLAND_PENDING_STATE_ACTIONS          = 1 << 4,
+  META_WAYLAND_PENDING_STATE_PANEL_VISIBILITY = 1 << 5,
 } MetaWaylandTextInputPendingState;
 
 typedef struct _PreeditStyleHint PreeditStyleHint;
@@ -94,7 +93,7 @@ struct _MetaWaylandTextInput
 
   uint32_t content_type_hint;
   uint32_t content_type_purpose;
-  uint32_t text_change_cause;
+
   uint32_t enable_serial;
   ClutterInputActionFlags available_actions;
   gboolean show_panel;
@@ -414,8 +413,7 @@ meta_wayland_text_input_focus_set_preedit_text (ClutterInputFocus       *focus,
 
   text_input = META_WAYLAND_TEXT_INPUT_FOCUS (focus)->text_input;
 
-  g_clear_pointer (&text_input->preedit.string, g_free);
-  text_input->preedit.string = g_strdup (text);
+  g_set_str (&text_input->preedit.string, text);
 
   if (text)
     {
@@ -624,8 +622,6 @@ text_input_destructor (struct wl_resource *resource)
   g_clear_pointer (&text_input->preedit_style.hints, g_array_unref);
   wl_list_remove (wl_resource_get_link (resource));
   reset_text_input_focus (text_input);
-
-  g_clear_object (&text_input->cursor_update.focus);
 }
 
 static void
@@ -691,8 +687,7 @@ text_input_set_surrounding_text (struct wl_client   *client,
       return;
     }
 
-  g_free (text_input->pending_surrounding.text);
-  text_input->pending_surrounding.text = g_strdup (text);
+  g_set_str (&text_input->pending_surrounding.text, text);
   text_input->pending_surrounding.cursor = cursor;
   text_input->pending_surrounding.anchor = anchor;
   text_input->pending_state |= META_WAYLAND_PENDING_STATE_SURROUNDING_TEXT;
@@ -703,13 +698,6 @@ text_input_set_text_change_cause (struct wl_client   *client,
                                   struct wl_resource *resource,
                                   uint32_t            cause)
 {
-  MetaWaylandTextInput *text_input = wl_resource_get_user_data (resource);
-
-  if (!client_matches_focus (text_input, client))
-    return;
-
-  text_input->text_change_cause = cause;
-  text_input->pending_state |= META_WAYLAND_PENDING_STATE_CHANGE_CAUSE;
 }
 
 static ClutterInputContentHintFlags
@@ -821,7 +809,6 @@ meta_wayland_text_input_reset (MetaWaylandTextInput *text_input)
   g_clear_pointer (&text_input->pending_surrounding.text, g_free);
   text_input->content_type_hint = ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE;
   text_input->content_type_purpose = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL;
-  text_input->text_change_cause = ZWP_TEXT_INPUT_V3_CHANGE_CAUSE_INPUT_METHOD;
   text_input->cursor_rect = (MtkRectangle) { 0, 0, 0, 0 };
   text_input->enable_serial = 0;
   text_input->pending_state = META_WAYLAND_PENDING_STATE_NONE;
@@ -833,10 +820,12 @@ update_cursor_location (MetaWaylandSurface *surface,
 {
   MetaWaylandTextInput *text_input = user_data;
 
-  clutter_input_focus_set_cursor_location (text_input->cursor_update.focus,
-                                           &text_input->cursor_update.rect);
+  if (clutter_input_focus_is_focused (text_input->input_focus))
+    {
+      clutter_input_focus_set_cursor_location (text_input->input_focus,
+                                               &text_input->cursor_update.rect);
+    }
 
-  g_clear_object (&text_input->cursor_update.focus);
   graphene_rect_init (&text_input->cursor_update.rect, 0, 0, 0, 0);
   g_clear_signal_handler (&text_input->cursor_update.signal_id, surface);
 }
@@ -847,6 +836,7 @@ text_input_commit_state (struct wl_client   *client,
 {
   MetaWaylandTextInput *text_input = wl_resource_get_user_data (resource);
   ClutterInputFocus *focus = text_input->input_focus;
+  gboolean enable_panel_v1 = FALSE;
   MetaBackend *backend = backend_from_text_input (text_input);
   ClutterBackend *clutter_backend =
     meta_backend_get_clutter_backend (backend);
@@ -868,6 +858,9 @@ text_input_commit_state (struct wl_client   *client,
 
           if (!clutter_input_focus_is_focused (focus))
             clutter_input_method_focus_in (input_method, focus);
+          else if (wl_resource_get_version (resource) <
+                   ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION)
+            enable_panel_v1 = TRUE;
 
           can_show_preedit =
             wl_resource_get_version (resource) <
@@ -934,14 +927,16 @@ text_input_commit_state (struct wl_client   *client,
                                                      rect.y + rect.height,
                                                      &x2, &y2);
 
-      g_set_object (&text_input->cursor_update.focus, focus);
       graphene_rect_init (&text_input->cursor_update.rect,
                           x1, y1, x2 - x1, y2 - y1);
 
-      text_input->cursor_update.signal_id =
-        g_signal_connect (text_input->surface, "pre-state-applied",
-                          G_CALLBACK (update_cursor_location),
-                          text_input);
+      if (text_input->cursor_update.signal_id == 0)
+        {
+          text_input->cursor_update.signal_id =
+            g_signal_connect (text_input->surface, "pre-state-applied",
+                              G_CALLBACK (update_cursor_location),
+                              text_input);
+        }
     }
 
   if (text_input->pending_state & META_WAYLAND_PENDING_STATE_ACTIONS)
@@ -960,6 +955,11 @@ text_input_commit_state (struct wl_client   *client,
         panel_state = CLUTTER_INPUT_PANEL_STATE_OFF;
 
       clutter_input_focus_set_input_panel_state (focus, panel_state);
+    }
+  else if (enable_panel_v1)
+    {
+      clutter_input_focus_set_input_panel_state (focus,
+                                                 CLUTTER_INPUT_PANEL_STATE_ON);
     }
 
   meta_wayland_text_input_focus_defer_done (focus);

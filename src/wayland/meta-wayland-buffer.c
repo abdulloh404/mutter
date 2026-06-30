@@ -36,7 +36,6 @@
  * @META_WAYLAND_BUFFER_TYPE_UNKNOWN: Unknown type.
  * @META_WAYLAND_BUFFER_TYPE_SHM: wl_buffer backed by shared memory
  * @META_WAYLAND_BUFFER_TYPE_EGL_IMAGE: wl_buffer backed by an EGLImage
- * @META_WAYLAND_BUFFER_TYPE_EGL_STREAM: wl_buffer backed by an EGLStream (NVIDIA-specific)
  * @META_WAYLAND_BUFFER_TYPE_DMA_BUF: wl_buffer backed by a Linux DMA-BUF
  *
  * Specifies the backing memory for a #MetaWaylandBuffer. Depending on the type
@@ -63,12 +62,10 @@
 #include "compositor/meta-multi-texture-format-private.h"
 #include "wayland/meta-wayland-linux-drm-syncobj.h"
 
-#ifdef HAVE_NATIVE_BACKEND
 #include "backends/native/meta-drm-buffer-gbm.h"
 #include "backends/native/meta-kms-utils.h"
 #include "backends/native/meta-onscreen-native.h"
 #include "backends/native/meta-renderer-native.h"
-#endif
 
 #define META_WAYLAND_SHM_MAX_PLANES 4
 
@@ -142,9 +139,6 @@ meta_wayland_buffer_is_realized (MetaWaylandBuffer *buffer)
 gboolean
 meta_wayland_buffer_realize (MetaWaylandBuffer *buffer)
 {
-#ifdef HAVE_WAYLAND_EGLSTREAM
-  MetaWaylandEglStream *stream;
-#endif
   MetaWaylandDmaBufBuffer *dma_buf;
   MetaWaylandSinglePixelBuffer *single_pixel_buffer;
 
@@ -153,25 +147,6 @@ meta_wayland_buffer_realize (MetaWaylandBuffer *buffer)
       buffer->type = META_WAYLAND_BUFFER_TYPE_SHM;
       return TRUE;
     }
-
-#ifdef HAVE_WAYLAND_EGLSTREAM
-  stream = meta_wayland_egl_stream_new (buffer, NULL);
-  if (stream)
-    {
-      CoglTexture *texture;
-
-      texture = meta_wayland_egl_stream_create_texture (stream, NULL);
-      if (!texture)
-        return FALSE;
-
-      buffer->egl_stream.stream = stream;
-      buffer->type = META_WAYLAND_BUFFER_TYPE_EGL_STREAM;
-      buffer->egl_stream.texture = meta_multi_texture_new_simple (texture);
-      buffer->is_y_inverted = meta_wayland_egl_stream_is_y_inverted (stream);
-
-      return TRUE;
-    }
-#endif /* HAVE_WAYLAND_EGLSTREAM */
 
   if (meta_wayland_compositor_is_egl_display_bound (buffer->compositor))
     {
@@ -564,26 +539,6 @@ egl_image_buffer_attach (MetaWaylandBuffer  *buffer,
   return TRUE;
 }
 
-#ifdef HAVE_WAYLAND_EGLSTREAM
-static gboolean
-egl_stream_buffer_attach (MetaWaylandBuffer  *buffer,
-                          MetaMultiTexture  **texture,
-                          GError            **error)
-{
-  MetaWaylandEglStream *stream = buffer->egl_stream.stream;
-
-  g_assert (stream);
-
-  if (!meta_wayland_egl_stream_attach (stream, error))
-    return FALSE;
-
-  g_clear_object (texture);
-  *texture = g_object_ref (buffer->egl_stream.texture);
-
-  return TRUE;
-}
-#endif /* HAVE_WAYLAND_EGLSTREAM */
-
 static void
 on_onscreen_destroyed (gpointer  user_data,
                        GObject  *where_the_onscreen_was)
@@ -666,10 +621,6 @@ meta_wayland_buffer_attach (MetaWaylandBuffer  *buffer,
       return shm_buffer_attach (buffer, texture, error);
     case META_WAYLAND_BUFFER_TYPE_EGL_IMAGE:
       return egl_image_buffer_attach (buffer, texture, error);
-#ifdef HAVE_WAYLAND_EGLSTREAM
-    case META_WAYLAND_BUFFER_TYPE_EGL_STREAM:
-      return egl_stream_buffer_attach (buffer, texture, error);
-#endif
     case META_WAYLAND_BUFFER_TYPE_DMA_BUF:
       return meta_wayland_dma_buf_buffer_attach (buffer,
                                                  texture,
@@ -687,28 +638,6 @@ meta_wayland_buffer_attach (MetaWaylandBuffer  *buffer,
   return FALSE;
 }
 
-/**
- * meta_wayland_buffer_create_snippet:
- * @buffer: A #MetaWaylandBuffer object
- *
- * If needed, this method creates a #CoglSnippet to make sure the buffer can be
- * dealt with appropriately in a #CoglPipeline that renders it.
- *
- * Returns: (transfer full) (nullable): A new #CoglSnippet, or %NULL.
- */
-CoglSnippet *
-meta_wayland_buffer_create_snippet (MetaWaylandBuffer *buffer)
-{
-#ifdef HAVE_WAYLAND_EGLSTREAM
-  if (!buffer->egl_stream.stream)
-    return NULL;
-
-  return meta_wayland_egl_stream_create_snippet (buffer->egl_stream.stream);
-#else
-  return NULL;
-#endif /* HAVE_WAYLAND_EGLSTREAM */
-}
-
 void
 meta_wayland_buffer_inc_use_count (MetaWaylandBuffer *buffer)
 {
@@ -722,6 +651,7 @@ handle_release_points (MetaWaylandBuffer *buffer)
   MetaBackend *backend = meta_context_get_backend (context);
   ClutterBackend *clutter_backend;
   CoglContext *cogl_context;
+  CoglRenderer *cogl_renderer;
   MetaWaylandSyncPoint *sync_point;
   g_autoptr (GError) error = NULL;
   g_autofd int sync_fd = -1;
@@ -731,7 +661,8 @@ handle_release_points (MetaWaylandBuffer *buffer)
 
   clutter_backend = meta_backend_get_clutter_backend (backend);
   cogl_context = clutter_backend_get_cogl_context (clutter_backend);
-  sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
+  cogl_renderer = cogl_context_get_renderer (cogl_context);
+  sync_fd = cogl_renderer_get_latest_sync_fd (cogl_renderer);
   if (sync_fd < 0)
     {
       meta_topic (META_DEBUG_WAYLAND, "Invalid Sync Fd returned by COGL");
@@ -865,7 +796,7 @@ meta_wayland_buffer_process_damage (MetaWaylandBuffer *buffer,
                                     MtkRegion         *region)
 {
   gboolean res = FALSE;
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
 
   switch (buffer->type)
     {
@@ -873,9 +804,6 @@ meta_wayland_buffer_process_damage (MetaWaylandBuffer *buffer,
       res = process_shm_buffer_damage (buffer, texture, region, &error);
       break;
     case META_WAYLAND_BUFFER_TYPE_EGL_IMAGE:
-#ifdef HAVE_WAYLAND_EGLSTREAM
-    case META_WAYLAND_BUFFER_TYPE_EGL_STREAM:
-#endif
     case META_WAYLAND_BUFFER_TYPE_DMA_BUF:
     case META_WAYLAND_BUFFER_TYPE_SINGLE_PIXEL:
       res = TRUE;
@@ -889,10 +817,7 @@ meta_wayland_buffer_process_damage (MetaWaylandBuffer *buffer,
     }
 
   if (!res)
-    {
-      g_warning ("Failed to process Wayland buffer damage: %s", error->message);
-      g_error_free (error);
-    }
+    g_warning ("Failed to process Wayland buffer damage: %s", error->message);
 }
 
 static CoglScanout *
@@ -901,7 +826,6 @@ try_acquire_egl_image_scanout (MetaWaylandBuffer     *buffer,
                                const graphene_rect_t *src_rect,
                                const MtkRectangle    *dst_rect)
 {
-#ifdef HAVE_NATIVE_BACKEND
   MetaContext *context =
     meta_wayland_compositor_get_context (buffer->compositor);
   MetaBackend *backend = meta_context_get_backend (context);
@@ -948,9 +872,6 @@ try_acquire_egl_image_scanout (MetaWaylandBuffer     *buffer,
     return NULL;
 
   return g_steal_pointer (&scanout);
-#else
-  return NULL;
-#endif
 }
 
 static void
@@ -986,9 +907,6 @@ meta_wayland_buffer_try_acquire_scanout (MetaWaylandBuffer     *buffer,
     {
     case META_WAYLAND_BUFFER_TYPE_SHM:
     case META_WAYLAND_BUFFER_TYPE_SINGLE_PIXEL:
-#ifdef HAVE_WAYLAND_EGLSTREAM
-    case META_WAYLAND_BUFFER_TYPE_EGL_STREAM:
-#endif
       meta_topic (META_DEBUG_RENDER,
                   "Buffer type not scanout compatible");
       return NULL;
@@ -1037,16 +955,13 @@ meta_wayland_buffer_finalize (GObject *object)
   MetaWaylandBuffer *buffer = META_WAYLAND_BUFFER (object);
 
   g_warn_if_fail (buffer->use_count == 0);
+  g_warn_if_fail (!buffer->resource);
 
   clear_tainted_scanout_onscreens (buffer);
   g_clear_pointer (&buffer->tainted_scanout_onscreens, g_hash_table_unref);
   g_clear_pointer (&buffer->release_points, g_ptr_array_unref);
 
   g_clear_object (&buffer->egl_image.texture);
-#ifdef HAVE_WAYLAND_EGLSTREAM
-  g_clear_object (&buffer->egl_stream.texture);
-  g_clear_object (&buffer->egl_stream.stream);
-#endif
   g_clear_object (&buffer->dma_buf.texture);
   g_clear_object (&buffer->dma_buf.dma_buf);
   g_clear_pointer (&buffer->single_pixel.single_pixel_buffer,

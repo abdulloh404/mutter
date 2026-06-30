@@ -292,6 +292,11 @@ maybe_add_fallback_modes (const MetaKmsConnectorState *connector_state,
   if (!connector_state->has_scaling)
     return;
 
+  /* Do not add fallback modes to connectors in tile groups, as tiles require
+   * native timings and synthetic modes can skew representative output selection. */
+  if (connector_state->tile_info.group_id)
+    return;
+
   if (output_info->connector_type == DRM_MODE_CONNECTOR_eDP &&
       !are_all_modes_equally_sized (output_info))
     return;
@@ -392,21 +397,10 @@ meta_output_kms_create_backlight (MetaOutput  *output,
     meta_color_manager_get_color_device (color_manager, monitor);
   const MetaOutputInfo *output_info = meta_output_get_info (output);
   MetaColorMode color_mode = meta_output_get_color_mode (output);
-  MetaBacklight *old_backlight = meta_monitor_get_backlight (monitor);
-  float orig_ref_white;
   g_autoptr (MetaBacklightSysfs) backlight_sysfs = NULL;
   g_autoptr (GError) local_error = NULL;
 
-  if (META_IS_BACKLIGHT_REF_WHITE (old_backlight))
-    {
-      orig_ref_white = meta_backlight_ref_white_get_original_ref_white (
-        META_BACKLIGHT_REF_WHITE (old_backlight));
-    }
-  else
-    {
-      orig_ref_white =
-        meta_color_device_get_reference_luminance_factor (color_device);
-    }
+  meta_color_device_set_reference_luminance_factor (color_device, 1.0);
 
   /* Unfortunately we don't know if a sysfs backlight actually works in
    * HDR modes. Ideally a new KMS backlight API would allow us to get this
@@ -415,13 +409,32 @@ meta_output_kms_create_backlight (MetaOutput  *output,
    */
   if (color_mode == META_COLOR_MODE_BT2100)
     {
-      return META_BACKLIGHT (meta_backlight_ref_white_new (backend,
-                                                           monitor,
-                                                           orig_ref_white));
-    }
+      g_autoptr (MetaBacklightRefWhite) backlight_ref_white = NULL;
 
-  meta_color_device_set_reference_luminance_factor (color_device,
-                                                    orig_ref_white);
+      backlight_ref_white = meta_backlight_ref_white_new (backend, monitor);
+
+      /* Even more unfortunately, this also means we have to reset the sysfs
+       * based backlight to 100% because in case it actually does work, we could
+       * never reach 100% with the ref-white alone.
+       */
+      backlight_sysfs = meta_backlight_sysfs_new (backend, output_info, NULL);
+      if (backlight_sysfs)
+        {
+          MetaBacklight *bl = META_BACKLIGHT (backlight_sysfs);
+          int brightness_max;
+
+          meta_backlight_get_brightness_info (bl, NULL, &brightness_max);
+          meta_backlight_set_brightness (bl, brightness_max);
+
+          /* and because this is all async, we need to keep it alive */
+          g_object_set_data_full (G_OBJECT (backlight_ref_white),
+                                  "-mutter-output-kms-sysfs",
+                                  g_steal_pointer (&backlight_sysfs),
+                                  g_object_unref);
+        }
+
+      return META_BACKLIGHT (g_steal_pointer (&backlight_ref_white));
+    }
 
   backlight_sysfs = meta_backlight_sysfs_new (backend,
                                               output_info,

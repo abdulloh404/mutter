@@ -25,32 +25,17 @@
 /* Defined if EGL support is enabled */
 #mesondefine HAVE_EGL
 
-/* Defined if EGLDevice support is enabled */
-#mesondefine HAVE_EGL_DEVICE
-
 /* Have GL for rendering */
 #mesondefine HAVE_GL
 
 /* Have GLES 2.0 for rendering */
 #mesondefine HAVE_GLES2
 
-/* Defined if EGLStream support is enabled */
-#mesondefine HAVE_WAYLAND_EGLSTREAM
-
-/* Building with gudev for device type detection */
-#mesondefine HAVE_LIBGUDEV
-
 /* Building with libwacom for advanced tablet management */
 #mesondefine HAVE_LIBWACOM
 
 /* libwacom has get_num_rings() */
 #mesondefine HAVE_LIBWACOM_GET_NUM_RINGS
-
-/* Building with logind */
-#mesondefine HAVE_LOGIND
-
-/* Define if you want to enable the native (KMS) backend based on systemd */
-#mesondefine HAVE_NATIVE_BACKEND
 
 /* Define if you want to enable XWayland support */
 #mesondefine HAVE_XWAYLAND

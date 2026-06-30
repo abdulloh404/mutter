@@ -80,9 +80,7 @@
 #include "wayland/meta-xwayland-private.h"
 #endif
 
-#ifdef HAVE_NATIVE_BACKEND
 #include "backends/native/meta-backend-native.h"
-#endif
 
 #define STICKY_FOCUS_UNSTICK_DISTANCE 50.0f
 
@@ -528,11 +526,11 @@ meta_display_class_init (MetaDisplayClass *klass)
     g_param_spec_flags ("compositor-modifiers", NULL, NULL,
                         CLUTTER_TYPE_MODIFIER_TYPE,
                         0,
-                        G_PARAM_READABLE);
+                        G_PARAM_READABLE | G_PARAM_STATIC_NAME);
   obj_props[PROP_FOCUS_WINDOW] =
     g_param_spec_object ("focus-window", NULL, NULL,
                          META_TYPE_WINDOW,
-                         G_PARAM_READABLE);
+                         G_PARAM_READABLE | G_PARAM_STATIC_NAME);
   g_object_class_install_properties (object_class, N_PROPS, obj_props);
 }
 
@@ -588,10 +586,9 @@ create_compositor (MetaDisplay *display)
 {
   MetaBackend *backend = backend_from_display (display);
 
-#ifdef HAVE_NATIVE_BACKEND
   if (META_IS_BACKEND_NATIVE (backend))
     return META_COMPOSITOR (meta_compositor_native_new (display, backend));
-#endif
+
   g_assert_not_reached ();
 }
 
@@ -600,15 +597,6 @@ meta_display_init (MetaDisplay *display)
 {
   /* Some stuff could go in here that's currently in _open,
    * but it doesn't really matter. */
-}
-
-void
-meta_display_cancel_touch (MetaDisplay *display)
-{
-  MetaWaylandCompositor *compositor;
-
-  compositor = wayland_compositor_from_display (display);
-  meta_wayland_touch_cancel (compositor->seat->touch);
 }
 
 static void
@@ -1103,12 +1091,6 @@ meta_grab_op_is_mouse (MetaGrabOp op)
 }
 
 gboolean
-meta_grab_op_is_keyboard (MetaGrabOp op)
-{
-  return (op & META_GRAB_OP_WINDOW_FLAG_KEYBOARD) != 0;
-}
-
-gboolean
 meta_grab_op_is_resizing (MetaGrabOp op)
 {
   return (op & META_GRAB_OP_WINDOW_DIR_MASK) != 0 ||
@@ -1331,8 +1313,7 @@ meta_display_update_focus_window (MetaDisplay *display,
        * meta_window_set_focused_internal() don't see
        * display->focus_window->has_focus == FALSE
        */
-      previous = display->focus_window;
-      display->focus_window = NULL;
+      previous = g_steal_pointer (&display->focus_window);
 
       meta_window_set_focused_internal (previous, FALSE);
     }
@@ -1357,7 +1338,7 @@ meta_display_update_focus_window (MetaDisplay *display,
         meta_window_set_inactive_since (display->focus_window, -1);
     }
 
-  g_object_notify (G_OBJECT (display), "focus-window");
+  g_object_notify_by_pspec (G_OBJECT (display), obj_props[PROP_FOCUS_WINDOW]);
 }
 
 static gboolean

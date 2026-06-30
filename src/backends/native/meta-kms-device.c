@@ -99,12 +99,6 @@ meta_kms_device_get_driver_name (MetaKmsDevice *device)
   return device->driver_name;
 }
 
-const char *
-meta_kms_device_get_driver_description (MetaKmsDevice *device)
-{
-  return device->driver_description;
-}
-
 MetaKmsDeviceFlag
 meta_kms_device_get_flags (MetaKmsDevice *device)
 {
@@ -634,8 +628,6 @@ meta_create_kms_impl_device (MetaKmsDevice      *device,
     {
       if (flags & META_KMS_DEVICE_FLAG_NO_MODE_SETTING)
         kms_mode = KMS_MODE_HEADLESS;
-      else if (flags & META_KMS_DEVICE_FLAG_FORCE_LEGACY)
-        kms_mode = KMS_MODE_SIMPLE;
       else
         kms_mode = KMS_MODE_AUTO;
     }

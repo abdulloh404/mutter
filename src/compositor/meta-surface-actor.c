@@ -70,12 +70,6 @@ enum
 
 static guint signals[LAST_SIGNAL];
 
-typedef enum
-{
-  IN_STAGE_PERSPECTIVE,
-  IN_ACTOR_PERSPECTIVE
-} ScalePerspectiveType;
-
 static MtkRegion *
 effective_unobscured_region (MetaSurfaceActor *surface_actor)
 {
@@ -113,6 +107,23 @@ update_is_obscured (MetaSurfaceActor *surface_actor)
                             obj_props[PROP_IS_OBSCURED]);
 }
 
+static MtkRectangle
+get_preferred_size_bounds (MetaSurfaceActor *surface_actor)
+{
+  MetaSurfaceActorPrivate *priv =
+    meta_surface_actor_get_instance_private (surface_actor);
+  float width, height;
+
+  clutter_content_get_preferred_size (CLUTTER_CONTENT (priv->texture),
+                                      &width,
+                                      &height);
+
+  return (MtkRectangle) {
+    .width = (int) width,
+    .height = (int) height,
+  };
+}
+
 static void
 set_unobscured_region (MetaSurfaceActor *surface_actor,
                        MtkRegion        *unobscured_region)
@@ -129,16 +140,7 @@ set_unobscured_region (MetaSurfaceActor *surface_actor,
         }
       else
         {
-          MtkRectangle bounds = { 0, };
-          float width, height;
-
-          clutter_content_get_preferred_size (CLUTTER_CONTENT (priv->texture),
-                                              &width,
-                                              &height);
-          bounds = (MtkRectangle) {
-            .width = (int) width,
-            .height = (int) height,
-          };
+          MtkRectangle bounds = get_preferred_size_bounds (surface_actor);
 
           priv->unobscured_region = mtk_region_copy (unobscured_region);
 
@@ -160,8 +162,10 @@ set_clip_region (MetaSurfaceActor *surface_actor,
   if (clip_region && !mtk_region_is_empty (clip_region))
     {
       g_autoptr (MtkRegion) clip_region_copy = NULL;
+      MtkRectangle bounds = get_preferred_size_bounds (surface_actor);
 
       clip_region_copy = mtk_region_copy (clip_region);
+      mtk_region_intersect_rectangle (clip_region_copy, &bounds);
       meta_shaped_texture_set_clip_region (stex, clip_region_copy);
     }
   else
@@ -571,22 +575,6 @@ meta_surface_actor_is_obscured_on_stage_view (MetaSurfaceActor *self,
                                                       stage_view);
 }
 
-gboolean
-meta_surface_actor_contains_rect (MetaSurfaceActor *surface_actor,
-                                  MtkRectangle     *rect)
-{
-  ClutterActor *actor = CLUTTER_ACTOR (surface_actor);
-  graphene_rect_t bounding_rect;
-  graphene_rect_t bound_rect;
-
-  clutter_actor_get_transformed_extents (actor, &bounding_rect);
-
-  bound_rect = mtk_rectangle_to_graphene_rect (rect);
-
-  return graphene_rect_contains_rect (&bounding_rect,
-                                      &bound_rect);
-}
-
 void
 meta_surface_actor_set_input_region (MetaSurfaceActor *self,
                                      MtkRegion        *region)
@@ -610,15 +598,6 @@ meta_surface_actor_set_opaque_region (MetaSurfaceActor *self,
     meta_surface_actor_get_instance_private (self);
 
   meta_shaped_texture_set_opaque_region (priv->texture, region);
-}
-
-MtkRegion *
-meta_surface_actor_get_opaque_region (MetaSurfaceActor *self)
-{
-  MetaSurfaceActorPrivate *priv =
-    meta_surface_actor_get_instance_private (self);
-
-  return meta_shaped_texture_get_opaque_region (priv->texture);
 }
 
 void

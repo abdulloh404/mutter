@@ -42,9 +42,7 @@
 #include "meta/compositor.h"
 #include "meta/prefs.h"
 
-#ifdef HAVE_NATIVE_BACKEND
 #include "backends/native/meta-backend-native.h"
-#endif
 
 #ifdef __linux__
 #include <linux/input.h>
@@ -2431,7 +2429,6 @@ handle_set_spew_mark (MetaDisplay           *display,
   g_message ("-- MARK MARK MARK MARK --");
 }
 
-#ifdef HAVE_NATIVE_BACKEND
 static void
 handle_switch_vt (MetaDisplay           *display,
                   MetaWindow            *window,
@@ -2442,16 +2439,12 @@ handle_switch_vt (MetaDisplay           *display,
   MetaContext *context = meta_display_get_context (display);
   MetaBackend *backend = meta_context_get_backend (context);
   gint vt = binding->handler->data;
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
 
   if (!meta_backend_native_activate_vt (META_BACKEND_NATIVE (backend),
                                         vt, &error))
-    {
-      g_warning ("Failed to switch VT: %s", error->message);
-      g_error_free (error);
-    }
+    g_warning ("Failed to switch VT: %s", error->message);
 }
-#endif /* HAVE_NATIVE_BACKEND */
 
 static void
 handle_switch_monitor (MetaDisplay           *display,
@@ -2668,7 +2661,6 @@ static BuiltinKeybinding WAYLAND_KEYBINDINGS[] = {
   { "restore-shortcuts", META_KEY_BINDING_NON_MASKABLE, META_KEYBINDING_ACTION_NONE, handle_restore_shortcuts, 0 },
 };
 
-#ifdef HAVE_NATIVE_BACKEND
 static BuiltinKeybinding NATIVE_KEYBINDINGS[] = {
   { "switch-to-session-1", META_KEY_BINDING_NON_MASKABLE, META_KEYBINDING_ACTION_NONE, handle_switch_vt, 1 },
   { "switch-to-session-2", META_KEY_BINDING_NON_MASKABLE, META_KEYBINDING_ACTION_NONE, handle_switch_vt, 2 },
@@ -2683,7 +2675,6 @@ static BuiltinKeybinding NATIVE_KEYBINDINGS[] = {
   { "switch-to-session-11", META_KEY_BINDING_NON_MASKABLE, META_KEYBINDING_ACTION_NONE, handle_switch_vt, 11 },
   { "switch-to-session-12", META_KEY_BINDING_NON_MASKABLE, META_KEYBINDING_ACTION_NONE, handle_switch_vt, 12 },
 };
-#endif
 
 static void
 init_builtin_key_bindings (MetaDisplay *display)
@@ -2699,7 +2690,6 @@ init_builtin_key_bindings (MetaDisplay *display)
   add_builtin_keybindings (display, mutter_wayland_keybindings, WAYLAND_KEYBINDINGS,
                            sizeof (WAYLAND_KEYBINDINGS) / sizeof (WAYLAND_KEYBINDINGS[0]));
 
-#ifdef HAVE_NATIVE_BACKEND
   MetaContext *context = meta_display_get_context (display);
   MetaBackend *backend = meta_context_get_backend (context);
   if (META_IS_BACKEND_NATIVE (backend))
@@ -2707,7 +2697,6 @@ init_builtin_key_bindings (MetaDisplay *display)
       add_builtin_keybindings (display, mutter_wayland_keybindings, NATIVE_KEYBINDINGS,
                                sizeof (NATIVE_KEYBINDINGS) / sizeof (NATIVE_KEYBINDINGS[0]));
     }
-#endif /* HAVE_NATIVE_BACKEND */
 
   g_object_unref (common_keybindings);
   g_object_unref (mutter_keybindings);
@@ -2839,47 +2828,5 @@ meta_display_process_keybinding_event (MetaDisplay        *display,
 
     default:
       return FALSE;
-    }
-}
-
-void
-meta_display_keybinding_foreach (MetaDisplay           *display,
-                                 MetaKeyBindingForeach  func,
-                                 gpointer               user_data)
-{
-  MetaKeyBindingManager *keys = &display->key_binding_manager;
-  MetaKeyBinding *binding;
-  GHashTableIter iter;
-  int i;
-
-  if (keys->overlay_resolved_key_combo.len != 0)
-    {
-      func (display, META_KEY_BINDING_NONE,
-            &keys->overlay_resolved_key_combo, user_data);
-    }
-
-  if (keys->locate_pointer_resolved_key_combo.len != 0)
-    {
-      func (display,
-            meta_prefs_is_locate_pointer_enabled () ?
-            META_KEY_BINDING_NONE :
-            META_KEY_BINDING_NO_AUTO_GRAB,
-            &keys->locate_pointer_resolved_key_combo, user_data);
-    }
-
-  for (i = 0; i < keys->n_iso_next_group_combos; i++)
-    {
-      func (display, META_KEY_BINDING_NONE,
-            &keys->iso_next_group_combos[i], user_data);
-    }
-
-  g_hash_table_iter_init (&iter, keys->key_bindings);
-
-  while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &binding))
-    {
-      if (binding->resolved_combo.len == 0)
-        continue;
-
-      func (display, binding->flags, &binding->resolved_combo, user_data);
     }
 }

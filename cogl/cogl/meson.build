@@ -13,11 +13,6 @@ if have_introspection
   ]
 endif
 
-cogl_deprecated_headers = [
-  'deprecated/cogl-program.h',
-  'deprecated/cogl-shader.h',
-]
-
 cogl_headers = [
   'cogl.h',
   'cogl-atlas.h',
@@ -27,13 +22,13 @@ cogl_headers = [
   'cogl-bitmap.h',
   'cogl-color.h',
   'cogl-context.h',
+  'cogl-context-egl.h',
   'cogl-depth-state.h',
   'cogl-display.h',
   'cogl-dma-buf-handle.h',
   'cogl-driver.h',
   'cogl-framebuffer.h',
   'cogl-frame-info.h',
-  'cogl-glib-source.h',
   'cogl-graphene.h',
   'cogl-index-buffer.h',
   'cogl-indices.h',
@@ -57,9 +52,15 @@ cogl_headers = [
   'cogl-trace.h',
 ]
 
+if have_egl
+  cogl_headers += [
+    'cogl-display-egl.h',
+    'cogl-renderer-egl.h',
+  ]
+endif
+
 cogl_winsys_headers = [
   'winsys/cogl-winsys.h',
-  'winsys/cogl-winsys-egl.h',
   'winsys/cogl-onscreen-egl.h',
 ]
 
@@ -179,6 +180,8 @@ cogl_sources = [
   'cogl-color.c',
   'cogl-context-private.h',
   'cogl-context.c',
+  'cogl-context-egl.c',
+  'cogl-context-egl-private.h',
   'cogl-cpu-caps.c',
   'cogl-cpu-caps.h',
   'cogl-debug-options.h',
@@ -186,7 +189,6 @@ cogl_sources = [
   'cogl-debug.h',
   'cogl-depth-state-private.h',
   'cogl-depth-state.c',
-  'cogl-display-private.h',
   'cogl-display.c',
   'cogl-display.h',
   'cogl-dma-buf-handle.c',
@@ -201,7 +203,6 @@ cogl_sources = [
   'cogl-framebuffer-driver.h',
   'cogl-framebuffer-private.h',
   'cogl-framebuffer.c',
-  'cogl-glib-source.c',
   'cogl-gl-header.h',
   'cogl-glsl-shader-boilerplate.h',
   'cogl-graphene.c',
@@ -258,7 +259,6 @@ cogl_sources = [
   'cogl-rectangle-map.h',
   'cogl-renderer-private.h',
   'cogl-renderer.c',
-  'cogl-renderer.h',
   'cogl-sampler-cache-private.h',
   'cogl-sampler-cache.c',
   'cogl-scanout.c',
@@ -281,20 +281,19 @@ cogl_sources = [
   'cogl-trace.c',
   'cogl-util.h',
   'cogl.c',
-  'deprecated/cogl-program-private.h',
-  'deprecated/cogl-program.c',
-  'deprecated/cogl-shader-private.h',
-  'deprecated/cogl-shader.c',
   'gl-prototypes/cogl-all-functions.h',
   'winsys/cogl-winsys.c',
 ]
 
 if have_egl
   cogl_sources += [
+    'cogl-display-egl.c',
+    'cogl-display-egl-private.h',
+    'cogl-renderer-egl.c',
+    'cogl-renderer-egl-private.h',
     'winsys/cogl-onscreen-egl.c',
     'winsys/cogl-onscreen-egl.h',
     'winsys/cogl-winsys-egl-feature-functions.h',
-    'winsys/cogl-winsys-egl.c',
   ]
 endif
 
@@ -322,14 +321,12 @@ cogl_sources += [cogl_enums[0]]
 cogl_introspected_headers = [
   cogl_enums[1],
   cogl_headers,
-  cogl_deprecated_headers,
 ]
 
 cogl_headers_all = [
   cogl_introspected_headers,
   cogl_nonintrospected_headers,
   cogl_winsys_nonintrospected_headers,
-  cogl_deprecated_headers,
 ]
 
 libmutter_cogl_name = 'mutter-cogl-' + libmutter_api_version
@@ -374,11 +371,6 @@ install_headers([
     cogl_nonintrospected_headers,
   ],
   subdir: cogl_cogl_includesubdir)
-
-install_headers([
-    cogl_deprecated_headers,
-  ],
-  subdir: cogl_cogl_includesubdir / 'deprecated')
 
 install_headers(cogl_gl_prototype_headers,
   subdir: cogl_cogl_includesubdir / 'gl-prototypes')
