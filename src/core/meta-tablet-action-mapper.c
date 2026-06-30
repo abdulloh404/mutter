@@ -197,7 +197,7 @@ meta_tablet_action_mapper_class_init (MetaTabletActionMapperClass *klass)
   obj_properties[PROP_MONITOR_MANAGER] =
     g_param_spec_object ("monitor-manager", NULL, NULL,
                          META_TYPE_MONITOR_MANAGER,
-                         G_PARAM_CONSTRUCT_ONLY | G_PARAM_READWRITE);
+                         G_PARAM_CONSTRUCT_ONLY | G_PARAM_READWRITE | G_PARAM_STATIC_NAME);
 
   g_object_class_install_properties (object_class,
                                      N_PROPERTIES,
@@ -294,6 +294,8 @@ meta_tablet_action_mapper_constructed (GObject *object)
     meta_backend_get_clutter_backend (backend);
   g_autoptr (GList) devices = NULL;
   GList *l;
+
+  G_OBJECT_CLASS (meta_tablet_action_mapper_parent_class)->constructed (object);
 
   priv->seat = clutter_backend_get_default_seat (clutter_backend);
   devices = clutter_seat_list_devices (priv->seat);

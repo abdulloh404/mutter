@@ -46,6 +46,7 @@
 #include <linux/input.h>
 #include <string.h>
 
+#include "backends/native/meta-backend-native.h"
 #include "backends/meta-backend-private.h"
 #include "backends/meta-cursor-renderer.h"
 #include "backends/meta-cursor-tracker-private.h"
@@ -68,9 +69,6 @@
 #include "wayland/meta-xwayland.h"
 #endif
 
-#ifdef HAVE_NATIVE_BACKEND
-#include "backends/native/meta-backend-native.h"
-#endif
 
 #include "relative-pointer-unstable-v1-server-protocol.h"
 
@@ -111,11 +109,9 @@ struct _MetaWaylandPointer
   CursorSource cursor_source;
 
   ClutterCursorType cursor_shape;
-  ClutterCursor *cursor;
 
-  guint32 grab_button;
   guint32 grab_serial;
-  guint32 grab_time;
+
   float grab_x, grab_y;
   float last_rel_x, last_rel_y;
 
@@ -605,7 +601,6 @@ meta_wayland_pointer_set_current (MetaWaylandPointer *pointer,
       meta_wayland_pointer_set_cursor_surface (pointer, NULL);
       pointer->cursor_shape = CLUTTER_CURSOR_INHERIT;
       pointer->cursor_source = CURSOR_SOURCE_UNSET;
-      g_clear_object (&pointer->cursor);
     }
 }
 
@@ -759,11 +754,7 @@ handle_button_event (MetaWaylandPointer *pointer,
 
   implicit_grab = (clutter_event_type (event) == CLUTTER_BUTTON_PRESS) && (count_buttons (event) == 1);
   if (implicit_grab)
-    {
-      pointer->grab_button = clutter_event_get_button (event);
-      pointer->grab_time = clutter_event_get_time (event);
-      clutter_event_get_coords (event, &pointer->grab_x, &pointer->grab_y);
-    }
+    clutter_event_get_coords (event, &pointer->grab_x, &pointer->grab_y);
 
   meta_wayland_pointer_send_button (pointer, event);
 
@@ -1213,8 +1204,8 @@ meta_wayland_pointer_get_relative_coordinates (MetaWaylandPointer *pointer,
   meta_wayland_surface_get_relative_coordinates (surface, pos.x, pos.y, x, y);
 }
 
-static void
-meta_wayland_pointer_update_cursor (MetaWaylandPointer *pointer)
+ClutterCursor *
+meta_wayland_pointer_get_cursor (MetaWaylandPointer *pointer)
 {
   MetaBackend *backend = backend_from_pointer (pointer);
   ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
@@ -1257,8 +1248,7 @@ meta_wayland_pointer_update_cursor (MetaWaylandPointer *pointer)
                                            CLUTTER_CURSOR_DEFAULT);
     }
 
-  g_set_object (&pointer->cursor, cursor);
-  clutter_sprite_invalidate_cursor (pointer->sprite);
+  return g_steal_pointer (&cursor);
 }
 
 static void
@@ -1269,7 +1259,7 @@ ensure_update_cursor (MetaWaylandPointer *pointer,
     return;
 
   pointer->cursor_surface = NULL;
-  meta_wayland_pointer_update_cursor (pointer);
+  clutter_sprite_invalidate_cursor (pointer->sprite);
 }
 
 static void
@@ -1311,7 +1301,7 @@ meta_wayland_pointer_set_cursor_shape (MetaWaylandPointer *pointer,
   meta_wayland_pointer_set_cursor_surface (pointer, NULL);
   pointer->cursor_shape = shape;
   pointer->cursor_source = CURSOR_SOURCE_SHAPE;
-  meta_wayland_pointer_update_cursor (pointer);
+  clutter_sprite_invalidate_cursor (pointer->sprite);
 }
 
 static void
@@ -1385,7 +1375,7 @@ pointer_set_cursor (struct wl_client *client,
   pointer->cursor_source = CURSOR_SOURCE_SURFACE;
   pointer->cursor_shape = CLUTTER_CURSOR_INHERIT;
   meta_wayland_pointer_set_cursor_surface (pointer, surface);
-  meta_wayland_pointer_update_cursor (pointer);
+  clutter_sprite_invalidate_cursor (pointer->sprite);
 }
 
 static void
@@ -1583,15 +1573,11 @@ meta_wayland_relative_pointer_init (MetaWaylandCompositor *compositor)
   /* Relative pointer events are currently only supported by the native backend
    * so lets just advertise the extension when the native backend is used.
    */
-#ifdef HAVE_NATIVE_BACKEND
   MetaContext *context = meta_wayland_compositor_get_context (compositor);
   MetaBackend *backend = meta_context_get_backend (context);
 
   if (!META_IS_BACKEND_NATIVE (backend))
     return;
-#else
-  return;
-#endif
 
   if (!wl_global_create (compositor->wayland_display,
                          &zwp_relative_pointer_manager_v1_interface, 1,
@@ -1619,8 +1605,6 @@ static void
 meta_wayland_pointer_finalize (GObject *object)
 {
   MetaWaylandPointer *pointer = META_WAYLAND_POINTER (object);
-
-  g_clear_object (&pointer->cursor);
 
   g_clear_pointer (&pointer->pointer_clients, g_hash_table_unref);
 
@@ -1686,10 +1670,4 @@ meta_wayland_pointer_check_focus_serial (MetaWaylandPointer *pointer,
     return FALSE;
 
   return TRUE;
-}
-
-ClutterCursor *
-meta_wayland_pointer_get_cursor (MetaWaylandPointer *pointer)
-{
-  return pointer->cursor;
 }

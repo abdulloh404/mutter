@@ -414,8 +414,7 @@ handle_end_element (GMarkupParseContext *context,
 
     case STATE_OUTPUT_FIELD:
       {
-        g_free (parser->output_field);
-        parser->output_field = NULL;
+        g_clear_pointer (&parser->output_field, g_free);
 
         parser->state = STATE_OUTPUT;
         return;
@@ -1096,7 +1095,7 @@ migrate_config (gpointer key,
     meta_monitor_config_store_get_monitor_manager (config_store);
   GList *logical_monitor_configs;
   MetaLogicalMonitorLayoutMode layout_mode;
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
   GList *disabled_monitor_specs;
   MetaMonitorsConfig *config;
 

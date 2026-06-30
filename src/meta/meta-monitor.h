@@ -29,6 +29,9 @@ META_EXPORT
 gboolean meta_monitor_is_active (MetaMonitor *monitor);
 
 META_EXPORT
+gboolean meta_monitor_is_available (MetaMonitor *monitor);
+
+META_EXPORT
 const char * meta_monitor_get_display_name (MetaMonitor *monitor);
 
 META_EXPORT
@@ -42,6 +45,9 @@ const char * meta_monitor_get_product (MetaMonitor *monitor);
 
 META_EXPORT
 const char * meta_monitor_get_serial (MetaMonitor *monitor);
+
+META_EXPORT
+const char * meta_monitor_get_color_mode_string (MetaMonitor *monitor);
 
 META_EXPORT
 gboolean meta_monitor_is_primary (MetaMonitor *monitor);

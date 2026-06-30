@@ -100,9 +100,7 @@
 #include "wayland/meta-window-xwayland.h"
 #endif
 
-#ifdef HAVE_LOGIND
 #include <systemd/sd-login.h>
-#endif
 
 #include "meta-private-enum-types.h"
 
@@ -402,7 +400,6 @@ meta_window_finalize (GObject *object)
   g_free (window->title);
   g_free (window->desc);
   g_free (window->sandboxed_app_id);
-  g_free (window->gtk_theme_variant);
   g_free (window->gtk_application_id);
   g_free (window->gtk_unique_bus_name);
   g_free (window->gtk_application_object_path);
@@ -680,14 +677,14 @@ meta_window_class_init (MetaWindowClass *klass)
   obj_props[PROP_DISPLAY] =
     g_param_spec_object ("display", NULL, NULL,
                          META_TYPE_DISPLAY,
-                         G_PARAM_CONSTRUCT_ONLY | G_PARAM_READWRITE);
+                         G_PARAM_CONSTRUCT_ONLY | G_PARAM_READWRITE | G_PARAM_STATIC_NAME);
 
   obj_props[PROP_EFFECT] =
     g_param_spec_int ("effect", NULL, NULL,
                       META_COMP_EFFECT_CREATE,
                       META_COMP_EFFECT_NONE,
                       META_COMP_EFFECT_NONE,
-                      G_PARAM_CONSTRUCT_ONLY | G_PARAM_READWRITE);
+                      G_PARAM_CONSTRUCT_ONLY | G_PARAM_READWRITE | G_PARAM_STATIC_NAME);
 
   obj_props[PROP_SUSPEND_STATE] =
     g_param_spec_enum ("suspend-state", NULL, NULL,
@@ -1142,6 +1139,8 @@ meta_window_constructed (GObject *object)
   MtkRectangle frame_rect;
   MetaLogicalMonitor *main_monitor;
   MetaLogicalMonitor *highest_scale_monitor;
+
+  G_OBJECT_CLASS (meta_window_parent_class)->constructed (object);
 
   COGL_TRACE_BEGIN_SCOPED (MetaWindowSharedInit,
                            "Meta::Window::constructed()");
@@ -3454,7 +3453,6 @@ meta_window_set_unmaximize_flags (MetaWindow        *window,
       gboolean has_desired_rect = FALSE;
       MtkRectangle target_rect;
       MtkRectangle work_area;
-      gboolean has_work_area = FALSE;
       MtkRectangle old_frame_rect, old_buffer_rect;
       gboolean has_target_size;
       MetaPlaceFlag place_flags = META_PLACE_FLAG_NONE;
@@ -3464,11 +3462,7 @@ meta_window_set_unmaximize_flags (MetaWindow        *window,
 
       reset_pending_auto_maximize (window);
 
-      if (window->monitor)
-        {
-          meta_window_get_work_area_current_monitor (window, &work_area);
-          has_work_area = TRUE;
-        }
+      meta_window_get_work_area_current_monitor (window, &work_area);
       meta_window_get_frame_rect (window, &old_frame_rect);
       meta_window_get_buffer_rect (window, &old_buffer_rect);
 
@@ -3524,7 +3518,6 @@ meta_window_set_unmaximize_flags (MetaWindow        *window,
        */
       if (unmaximize_horizontally && unmaximize_vertically &&
           has_desired_rect &&
-          has_work_area &&
           desired_rect.width * desired_rect.height >
           work_area.width * work_area.height * MAX_UNMAXIMIZED_WINDOW_AREA)
         {
@@ -3600,7 +3593,7 @@ meta_window_set_unmaximize_flags (MetaWindow        *window,
 
       meta_window_recalc_features (window);
       set_net_wm_state (window);
-      if (window->monitor && !window->monitor->in_fullscreen)
+      if (!window->monitor->in_fullscreen)
         meta_display_queue_check_fullscreen (window->display);
     }
 
@@ -4696,15 +4689,6 @@ meta_window_idle_move_resize (MetaWindow *window)
   meta_window_move_resize (window, flags, window->unconstrained_rect);
 }
 
-gboolean
-meta_window_geometry_contains_rect (MetaWindow   *window,
-                                    MtkRectangle *rect)
-{
-  MtkRectangle frame_rect = meta_window_config_get_rect (window->config);
-
-  return mtk_rectangle_contains_rect (&frame_rect, rect);
-}
-
 /**
  * meta_window_get_buffer_rect:
  * @window: a #MetaWindow
@@ -5795,6 +5779,7 @@ static void
 meta_window_type_changed (MetaWindow *window)
 {
   gboolean old_decorated = window->decorated;
+  gboolean had_focus = meta_window_has_focus (window);
   GObject  *object = G_OBJECT (window);
 
   window->attached = meta_window_should_attach_to_parent (window);
@@ -5816,6 +5801,15 @@ meta_window_type_changed (MetaWindow *window)
 
   /* update stacking constraints */
   meta_window_update_layer (window);
+
+  if (had_focus)
+    {
+      MetaWorkspace *workspace = meta_window_get_workspace (window);
+      guint32 timestamp = meta_display_get_current_time_roundtrip (window->display);
+
+      window->restore_focus_on_map = FALSE;
+      meta_workspace_focus_default_window (workspace, window, timestamp);
+    }
 
   g_object_freeze_notify (object);
 
@@ -6872,18 +6866,6 @@ meta_window_get_sandboxed_app_id (MetaWindow *window)
 }
 
 /**
- * meta_window_get_gtk_theme_variant:
- * @window: a #MetaWindow
- *
- * Returns: (transfer none) (nullable): the theme variant or %NULL
- **/
-const char *
-meta_window_get_gtk_theme_variant (MetaWindow *window)
-{
-  return window->gtk_theme_variant;
-}
-
-/**
  * meta_window_get_gtk_application_id:
  * @window: a #MetaWindow
  *
@@ -7096,7 +7078,6 @@ meta_window_get_pid (MetaWindow *window)
 GFile *
 meta_window_get_unit_cgroup (MetaWindow *window)
 {
-#ifdef HAVE_LOGIND
   g_autofree char *contents = NULL;
   g_autofree char *complete_path = NULL;
   g_autofree char *unit_name = NULL;
@@ -7135,9 +7116,6 @@ meta_window_get_unit_cgroup (MetaWindow *window)
   window->cgroup_path = g_file_new_for_path (complete_path);
 
   return window->cgroup_path;
-#else
-  return NULL;
-#endif
 }
 
 gboolean
@@ -7499,12 +7477,12 @@ void
 meta_window_set_title (MetaWindow *window,
                        const char *title)
 {
-  g_free (window->title);
-  window->title = g_strdup (title);
+  if (g_set_str (&window->title, title))
+    {
+      meta_window_update_desc (window);
 
-  meta_window_update_desc (window);
-
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_TITLE]);
+      g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_TITLE]);
+    }
 }
 
 void
@@ -7512,13 +7490,8 @@ meta_window_set_wm_class (MetaWindow *window,
                           const char *wm_class,
                           const char *wm_instance)
 {
-  g_free (window->res_class);
-  g_free (window->res_name);
-
-  window->res_name = g_strdup (wm_instance);
-  window->res_class = g_strdup (wm_class);
-
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_WM_CLASS]);
+  if (g_set_str (&window->res_class, wm_class) || g_set_str (&window->res_name, wm_instance))
+    g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_WM_CLASS]);
 }
 
 void
@@ -7532,29 +7505,23 @@ meta_window_set_gtk_dbus_properties (MetaWindow *window,
 {
   g_object_freeze_notify (G_OBJECT (window));
 
-  g_free (window->gtk_application_id);
-  window->gtk_application_id = g_strdup (application_id);
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_APPLICATION_ID]);
+  if (g_set_str (&window->gtk_application_id, application_id))
+    g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_APPLICATION_ID]);
 
-  g_free (window->gtk_unique_bus_name);
-  window->gtk_unique_bus_name = g_strdup (unique_bus_name);
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_UNIQUE_BUS_NAME]);
+  if (g_set_str (&window->gtk_unique_bus_name, unique_bus_name))
+    g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_UNIQUE_BUS_NAME]);
 
-  g_free (window->gtk_app_menu_object_path);
-  window->gtk_app_menu_object_path = g_strdup (appmenu_path);
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_APP_MENU_OBJECT_PATH]);
+  if (g_set_str (&window->gtk_app_menu_object_path, appmenu_path))
+    g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_APP_MENU_OBJECT_PATH]);
 
-  g_free (window->gtk_menubar_object_path);
-  window->gtk_menubar_object_path = g_strdup (menubar_path);
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_MENUBAR_OBJECT_PATH]);
+  if (g_set_str (&window->gtk_menubar_object_path, menubar_path))
+    g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_MENUBAR_OBJECT_PATH]);
 
-  g_free (window->gtk_application_object_path);
-  window->gtk_application_object_path = g_strdup (application_object_path);
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_APPLICATION_OBJECT_PATH]);
+  if (g_set_str (&window->gtk_application_object_path, application_object_path))
+    g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_APPLICATION_OBJECT_PATH]);
 
-  g_free (window->gtk_window_object_path);
-  window->gtk_window_object_path = g_strdup (window_object_path);
-  g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_WINDOW_OBJECT_PATH]);
+  if (g_set_str (&window->gtk_window_object_path, window_object_path))
+    g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_GTK_WINDOW_OBJECT_PATH]);
 
   g_object_thaw_notify (G_OBJECT (window));
 }

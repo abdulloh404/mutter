@@ -933,8 +933,7 @@ changed_idle_handler (gpointer data)
 
   copy = g_list_copy (changes); /* reentrancy paranoia */
 
-  g_list_free (changes);
-  changes = NULL;
+  g_clear_list (&changes, NULL);
 
   tmp = copy;
   while (tmp != NULL)
@@ -1566,7 +1565,6 @@ iso_next_group_handler (GVariant *value,
 {
   const char **xkb_options, **p;
   const char *option = NULL;
-  gboolean changed = FALSE;
 
   *result = NULL; /* ignored */
   xkb_options = g_variant_get_strv (value, NULL);
@@ -1578,14 +1576,8 @@ iso_next_group_handler (GVariant *value,
         break;
       }
 
-  changed = (g_strcmp0 (option, iso_next_group_option) != 0);
-
-  if (changed)
-    {
-      g_free (iso_next_group_option);
-      iso_next_group_option = g_strdup (option);
-      queue_changed (META_PREF_KEYBINDINGS);
-    }
+  if (g_set_str (&iso_next_group_option, option))
+    queue_changed (META_PREF_KEYBINDINGS);
 
   g_free (xkb_options);
 
@@ -1791,8 +1783,7 @@ update_binding (MetaKeyPref *binding,
               "Binding \"%s\" has new GSettings value",
               binding->name);
 
-  old_combos = binding->combos;
-  binding->combos = NULL;
+  old_combos = g_steal_pointer (&binding->combos);
 
   for (i = 0; strokes && strokes[i]; i++)
     {
@@ -2060,12 +2051,6 @@ meta_prefs_get_locate_pointer_bindings (MetaKeyCombo combos[2])
 {
   combos[0] = locate_pointer_key_combos[0];
   combos[1] = locate_pointer_key_combos[1];
-}
-
-gboolean
-meta_prefs_is_locate_pointer_enabled (void)
-{
-  return locate_pointer_is_enabled;
 }
 
 unsigned int

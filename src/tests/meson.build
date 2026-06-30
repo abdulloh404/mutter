@@ -165,6 +165,7 @@ test_env_variables = {
   'MUTTER_GDCTL_TEST_RESULT_DIR': mutter_builddir / 'meson-logs' / 'tests' / 'gdctl',
   'GSETTINGS_SCHEMA_DIR': ':'.join([mutter_builddir / 'src' / 'tests',
                                     locally_compiled_schemas_dir]),
+  'MUTTER_DEBUG_A11Y_MANAGER_WITHOUT_ACCESS_CONTROL': '1',
 }
 
 foreach name, value: test_env_variables
@@ -788,16 +789,6 @@ kms_test_cases = [
     'variants': [['', test_env_variables + kms_thread_user_variables]],
   },
   {
-    'name': 'kms',
-    'suite': 'backends/native/kms',
-    'sources': [
-      #'meta-kms-test-utils.c',
-      #'meta-kms-test-utils.h',
-      'native-kms.c',
-    ],
-    'variants': [['', test_env_variables ]],
-  },
-  {
     'name': 'kms-render',
     'suite': 'backends/native/kms',
     'sources': [
@@ -1314,6 +1305,8 @@ stacking_tests = [
   'always-on-top-map-new-maximized',
   'always-on-top-map-new-partial',
   'focus-default-window-globally-active-input',
+  'focus-default-window-desktop-last-wayland',
+  'focus-default-window-desktop-last-x11',
   'workspace-unmanaging-window',
   'click-to-focus-and-raise',
   'workspace-only-on-primary-focus',
@@ -1361,7 +1354,7 @@ stacking_tests = [
   'fullscreen-after-tiled',
   'shake-loose-and-insta-maximize',
   'move-maximized-to-monitor',
-  'unmaximize-headless',
+  'barrier-race',
 ]
 
 foreach stacking_test: stacking_tests

@@ -528,21 +528,18 @@ meta_seat_native_class_init (MetaSeatNativeClass *klass)
   props[PROP_SEAT_ID] =
     g_param_spec_string ("seat-id", NULL, NULL,
                          NULL,
-                         G_PARAM_READWRITE |
-                         G_PARAM_CONSTRUCT_ONLY);
+                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME);
 
   props[PROP_FLAGS] =
     g_param_spec_flags ("flags", NULL, NULL,
                         META_TYPE_SEAT_NATIVE_FLAG,
                         META_SEAT_NATIVE_FLAG_NONE,
-                        G_PARAM_READWRITE |
-                        G_PARAM_CONSTRUCT_ONLY);
+                        G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME);
 
   props[PROP_BACKEND] =
     g_param_spec_object ("backend", NULL, NULL,
                          META_TYPE_BACKEND,
-                         G_PARAM_READWRITE |
-                         G_PARAM_CONSTRUCT_ONLY);
+                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_NAME);
 
   g_object_class_install_properties (object_class, N_PROPS, props);
 
@@ -813,6 +810,9 @@ meta_seat_native_maybe_ensure_cursor_renderer (MetaSeatNative *seat_native,
   ClutterSprite *native_renderer_owner;
 
   if (clutter_sprite_get_role (sprite) == CLUTTER_SPRITE_ROLE_TOUCHPOINT)
+    return NULL;
+
+  if (!clutter_focus_get_current_actor (CLUTTER_FOCUS (sprite)))
     return NULL;
 
   if (!seat_native->cursor_renderer)

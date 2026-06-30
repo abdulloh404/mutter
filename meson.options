@@ -34,18 +34,6 @@ option('xwayland',
   description: 'Enable Xwayland support'
 )
 
-option('logind',
-  type: 'boolean',
-  value: true,
-  description: 'Enable logind support'
-)
-
-option('native_backend',
-  type: 'boolean',
-  value: true,
-  description: 'Enable the native backend'
-)
-
 option('remote_desktop',
   type: 'boolean',
   value: true,
@@ -56,24 +44,6 @@ option('libgnome_desktop',
   type: 'boolean',
   value: true,
   description: 'Build with or without gnome-desktop'
-)
-
-option('egl_device',
-  type: 'boolean',
-  value: false,
-  description: 'Enable EGLDevice and EGLStream renderer support'
-)
-
-option('wayland_eglstream',
-  type: 'boolean',
-  value: false,
-  description: 'Enable Wayland EGLStream support client support'
-)
-
-option('udev',
-  type: 'boolean',
-  value: true,
-  description: 'Enable udev support'
 )
 
 option('udev_dir',

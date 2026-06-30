@@ -128,15 +128,11 @@ MetaIdleManager * meta_backend_get_idle_manager (MetaBackend *backend);
 META_EXPORT_TEST
 MetaColorManager * meta_backend_get_color_manager (MetaBackend *backend);
 
-#ifdef HAVE_LOGIND
 META_EXPORT_TEST
 MetaLauncher * meta_backend_get_launcher (MetaBackend *backend);
-#endif
 
-#ifdef HAVE_LIBGUDEV
 META_EXPORT_TEST
 MetaUdev * meta_backend_get_udev (MetaBackend *backend);
-#endif
 
 MetaCursorRenderer * meta_backend_get_cursor_renderer_for_sprite (MetaBackend   *backend,
                                                                   ClutterSprite *sprite);
@@ -177,6 +173,7 @@ void meta_backend_reset_keymap_async (MetaBackend                *backend,
                                       GAsyncReadyCallback         callback,
                                       gpointer                    user_data);
 
+META_EXPORT_TEST
 gboolean meta_backend_is_lid_closed (MetaBackend *backend);
 
 void meta_backend_set_client_pointer_constraint (MetaBackend *backend,

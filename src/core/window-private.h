@@ -242,7 +242,6 @@ struct _MetaWindow
   MetaLogicalMonitor *highest_scale_monitor;
   MetaWorkspace *workspace;
   MetaWindowClientType client_type;
-  int depth;
   char *desc; /* used in debug spew */
   char *title;
 
@@ -260,7 +259,6 @@ struct _MetaWindow
   char *startup_id;
   char *mutter_hints;
   char *sandboxed_app_id;
-  char *gtk_theme_variant;
   char *gtk_application_id;
   char *gtk_unique_bus_name;
   char *gtk_application_object_path;
@@ -684,9 +682,6 @@ META_EXPORT_TEST
 gboolean    meta_window_should_show (MetaWindow  *window);
 
 void        meta_window_update_struts      (MetaWindow  *window);
-
-gboolean    meta_window_geometry_contains_rect (MetaWindow   *window,
-                                                MtkRectangle *rect);
 
 void        meta_window_update_appears_focused (MetaWindow *window);
 

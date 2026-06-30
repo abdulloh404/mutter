@@ -35,7 +35,8 @@
 #include "core/display-private.h"
 #include "core/window-private.h"
 #include "meta-test/meta-context-test.h"
-#include "wayland/meta-wayland.h"
+#include "wayland/meta-wayland-pointer.h"
+#include "wayland/meta-wayland-private.h"
 #include "wayland/meta-window-wayland.h"
 #include "wayland/meta-xwayland.h"
 #include "x11/meta-x11-display-private.h"
@@ -308,8 +309,7 @@ meta_test_client_do_line (MetaTestClient  *client,
 
   client->error = &local_error;
   g_main_loop_run (client->loop);
-  line = client->line;
-  client->line = NULL;
+  line = g_steal_pointer (&client->line);
   client->error = NULL;
 
   if (local_error)
@@ -954,7 +954,6 @@ meta_create_test_monitor (MetaContext *context,
   return virtual_monitor;
 }
 
-#ifdef HAVE_NATIVE_BACKEND
 static GMutex mutex;
 static GCond cond;
 
@@ -969,12 +968,10 @@ queue_callback (GTask *task)
 
   return G_SOURCE_REMOVE;
 }
-#endif
 
 void
 meta_flush_input (MetaContext *context)
 {
-#ifdef HAVE_NATIVE_BACKEND
   MetaBackend *backend = meta_context_get_backend (context);
   ClutterSeat *seat;
   MetaSeatNative *seat_native;
@@ -994,7 +991,6 @@ meta_flush_input (MetaContext *context)
 
   g_cond_wait (&cond, &mutex);
   g_mutex_unlock (&mutex);
-#endif
 }
 
 GSubprocess *
@@ -1205,6 +1201,27 @@ meta_wait_for_cursor_change (MetaContext   *context,
                              ClutterCursor *current_cursor)
 {
   while (current_cursor == meta_get_current_cursor (context))
+    g_main_context_iteration (NULL, FALSE);
+}
+
+static gboolean
+check_current_window_cursor (MetaContext *context)
+{
+  MetaWaylandCompositor *wayland_compositor =
+    meta_context_get_wayland_compositor (context);
+  MetaWaylandSeat *wayland_seat = wayland_compositor->seat;
+  MetaWaylandPointer *wayland_pointer = wayland_seat->pointer;
+  g_autoptr (ClutterCursor) pointer_cursor = NULL;
+
+  pointer_cursor = meta_wayland_pointer_get_cursor (wayland_pointer);
+
+  return pointer_cursor == meta_get_current_cursor (context);
+}
+
+void
+meta_wait_for_window_cursor (MetaContext *context)
+{
+  while (!check_current_window_cursor (context))
     g_main_context_iteration (NULL, FALSE);
 }
 

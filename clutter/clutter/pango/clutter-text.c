@@ -163,10 +163,6 @@ typedef struct _ClutterTextPrivate
   CoglColor cursor_color;
   guint cursor_size;
 
-  /* Box representing the paint volume. The box is lazily calculated
-     and cached */
-  ClutterPaintVolume paint_volume;
-
   guint preedit_cursor_pos;
   gint preedit_n_chars;
 
@@ -197,7 +193,6 @@ typedef struct _ClutterTextPrivate
   /* bitfields */
   guint alignment               : 2;
   guint wrap                    : 1;
-  guint use_underline           : 1;
   guint use_markup              : 1;
   guint ellipsize               : 3;
   guint single_line_mode        : 1;
@@ -214,7 +209,6 @@ typedef struct _ClutterTextPrivate
   guint is_default_font         : 1;
   guint has_focus               : 1;
   guint selected_text_color_set : 1;
-  guint paint_volume_valid      : 1;
   guint show_password_hint      : 1;
   guint password_hint_visible   : 1;
   guint resolved_direction      : 4;
@@ -1561,7 +1555,7 @@ clutter_text_set_markup_internal (ClutterText *self,
                                   const gchar *str)
 {
   ClutterTextPrivate *priv = clutter_text_get_instance_private (self);
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
   gchar *text = NULL;
   PangoAttrList *attrs = NULL;
   gboolean res;
@@ -1579,9 +1573,8 @@ clutter_text_set_markup_internal (ClutterText *self,
       if (G_LIKELY (error != NULL))
         {
           g_warning ("Failed to set the markup of the actor '%s': %s",
-                     _clutter_actor_get_debug_name (CLUTTER_ACTOR (self)),
-                     error->message);
-          g_error_free (error);
+                      _clutter_actor_get_debug_name (CLUTTER_ACTOR (self)),
+                      error->message);
         }
       else
         g_warning ("Failed to set the markup of the actor '%s'",
@@ -3896,7 +3889,7 @@ clutter_text_class_init (ClutterTextClass *klass)
    */
   pspec = g_param_spec_boolean ("editable", NULL, NULL,
                                 FALSE,
-                                G_PARAM_READWRITE);
+                                G_PARAM_READWRITE | G_PARAM_STATIC_NAME);
   obj_props[PROP_EDITABLE] = pspec;
   g_object_class_install_property (gobject_class, PROP_EDITABLE, pspec);
 
@@ -3911,7 +3904,7 @@ clutter_text_class_init (ClutterTextClass *klass)
    */
   pspec = g_param_spec_boolean ("selectable", NULL, NULL,
                                 TRUE,
-                                G_PARAM_READWRITE);
+                                G_PARAM_READWRITE | G_PARAM_STATIC_NAME);
   obj_props[PROP_SELECTABLE] = pspec;
   g_object_class_install_property (gobject_class, PROP_SELECTABLE, pspec);
 
@@ -3922,7 +3915,7 @@ clutter_text_class_init (ClutterTextClass *klass)
    */
   pspec = g_param_spec_boolean ("activatable", NULL, NULL,
                                 TRUE,
-                                G_PARAM_READWRITE);
+                                G_PARAM_READWRITE | G_PARAM_STATIC_NAME);
   obj_props[PROP_ACTIVATABLE] = pspec;
   g_object_class_install_property (gobject_class, PROP_ACTIVATABLE, pspec);
 
@@ -4525,7 +4518,6 @@ clutter_text_init (ClutterText *self)
   priv->wrap = FALSE;
   priv->wrap_mode = PANGO_WRAP_WORD;
   priv->ellipsize = PANGO_ELLIPSIZE_NONE;
-  priv->use_underline = FALSE;
   priv->use_markup = FALSE;
   priv->justify = FALSE;
 
@@ -6661,8 +6653,7 @@ clutter_text_set_preedit_string (ClutterText   *self,
 
   priv = clutter_text_get_instance_private (self);
 
-  g_free (priv->preedit_str);
-  priv->preedit_str = NULL;
+  g_clear_pointer (&priv->preedit_str, g_free);
 
   if (priv->preedit_attrs != NULL)
     {
