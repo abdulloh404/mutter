@@ -1,4 +1,4 @@
-mutter (51~alpha-1) UNRELEASED; urgency=medium
+mutter (51~alpha-0ubuntu1) UNRELEASED; urgency=medium
 
   * New upstream release 51.alpha
   * Bump the Mutter API/ABI from 18 to 51.
