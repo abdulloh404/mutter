@@ -3166,9 +3166,6 @@ _clutter_actor_paint_cull_result (ClutterActor      *self,
         case CLUTTER_CULL_RESULT_OUT:
           color = COGL_COLOR_INIT (0, 0, 255, 255);
           break;
-        default:
-          color = COGL_COLOR_INIT (0, 255, 255, 255);
-          break;
         }
     }
   else
@@ -6958,7 +6955,8 @@ clutter_actor_class_init (ClutterActorClass *klass)
     g_param_spec_enum ("accessible-role", NULL, NULL,
                        ATK_TYPE_ROLE,
                        ATK_ROLE_INVALID,
-                       G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_EXPLICIT_NOTIFY);
+                       G_PARAM_READWRITE | G_PARAM_CONSTRUCT |
+                       G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_NAME);
 
   /**
    * ClutterActor:accessible-name:
@@ -6968,7 +6966,8 @@ clutter_actor_class_init (ClutterActorClass *klass)
   obj_props[PROP_ACCESSIBLE_NAME] =
     g_param_spec_string ("accessible-name", NULL, NULL,
                          NULL,
-                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT | G_PARAM_EXPLICIT_NOTIFY);
+                         G_PARAM_READWRITE | G_PARAM_CONSTRUCT |
+                         G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_NAME);
 
   g_object_class_install_properties (object_class, PROP_LAST, obj_props);
 
@@ -15009,7 +15008,7 @@ update_resource_scale (ClutterActor *self,
 
 void
 clutter_actor_finish_layout (ClutterActor *self,
-                             gboolean      use_max_scale)
+                             int           phase)
 {
   ClutterActorPrivate *priv = self->priv;
   ClutterActor *child;
@@ -15048,7 +15047,7 @@ clutter_actor_finish_layout (ClutterActor *self,
   if (priv->needs_update_stage_views)
     {
       update_stage_views (self);
-      update_resource_scale (self, use_max_scale);
+      update_resource_scale (self, phase);
 
       priv->needs_update_stage_views = FALSE;
     }
@@ -15064,7 +15063,7 @@ clutter_actor_finish_layout (ClutterActor *self,
   priv->needs_finish_layout = FALSE;
 
   for (child = priv->first_child; child; child = child->priv->next_sibling)
-    clutter_actor_finish_layout (child, use_max_scale);
+    clutter_actor_finish_layout (child, phase);
 }
 
 /**
@@ -15382,31 +15381,6 @@ _clutter_actor_foreach_child (ClutterActor           *self,
 
   return cont;
 }
-
-#if 0
-/* For debugging purposes this gives us a simple way to print out
- * the scenegraph e.g in gdb using:
- * [|
- *   _clutter_actor_traverse (stage,
- *                            0,
- *                            clutter_debug_print_actor_cb,
- *                            NULL,
- *                            NULL);
- * |]
- */
-static ClutterActorTraverseVisitFlags
-clutter_debug_print_actor_cb (ClutterActor *actor,
-                              int depth,
-                              void *user_data)
-{
-  g_print ("%*s%s:%p\n",
-           depth * 2, "",
-           _clutter_actor_get_debug_name (actor),
-           actor);
-
-  return CLUTTER_ACTOR_TRAVERSE_VISIT_CONTINUE;
-}
-#endif
 
 static void
 _clutter_actor_traverse_breadth (ClutterActor           *actor,
@@ -18891,7 +18865,7 @@ clutter_actor_set_accessible_name (ClutterActor *self,
   g_set_str (&priv->accessible_name, name);
 
   if (accessible)
-    g_object_notify (G_OBJECT (accessible), "accessible-name");
+    g_object_notify_by_pspec (G_OBJECT (accessible), obj_props[PROP_ACCESSIBLE_NAME]);
 
   g_object_notify_by_pspec (G_OBJECT (self), obj_props[PROP_ACCESSIBLE_NAME]);
 }
@@ -18951,7 +18925,7 @@ clutter_actor_set_accessible_role (ClutterActor *self,
   self->accessible_role = role;
 
   if (accessible)
-    g_object_notify (G_OBJECT (accessible), "accessible-role");
+    g_object_notify_by_pspec (G_OBJECT (accessible), obj_props[PROP_ACCESSIBLE_ROLE]);
 
   g_object_notify_by_pspec (G_OBJECT (self), obj_props[PROP_ACCESSIBLE_ROLE]);
 }
@@ -19075,7 +19049,7 @@ clutter_actor_set_cursor_type (ClutterActor      *actor,
 
   priv = clutter_actor_get_instance_private (actor);
   priv->cursor_type = cursor;
-  g_object_notify (G_OBJECT (actor), "cursor-type");
+  g_object_notify_by_pspec (G_OBJECT (actor), obj_props[PROP_CURSOR_TYPE]);
 }
 
 ClutterCursorType

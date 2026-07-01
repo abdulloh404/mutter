@@ -33,7 +33,7 @@
 #define MAX_DENOMINATOR 4
 #define MIN_INTEGER_SCALE 1
 #define MAX_INTEGER_SCALE 4
-#define MINIMUM_LOGICAL_AREA (800 * 480)
+#define MINIMUM_LOGICAL_AREA (600 * 600)
 #define MAXIMUM_REFRESH_RATE_DIFF 0.001f
 
 typedef struct _MetaMonitorModePrivate
@@ -100,8 +100,6 @@ struct _MetaMonitorTiled
   MetaMonitor parent;
 
   MetaMonitorManager *monitor_manager;
-
-  uint32_t tile_group_id;
 
   /* The tile (0, 0) output. */
   MetaOutput *origin_output;
@@ -374,6 +372,21 @@ meta_monitor_is_active (MetaMonitor *monitor)
   return !!priv->current_mode;
 }
 
+gboolean
+meta_monitor_is_available (MetaMonitor *monitor)
+{
+  MetaMonitorPrivate *priv = meta_monitor_get_instance_private (monitor);
+
+  if (!priv->modes)
+    return FALSE;
+
+  if (meta_monitor_is_builtin (monitor) &&
+      meta_backend_is_lid_closed (priv->backend))
+    return FALSE;
+
+  return TRUE;
+}
+
 /**
  * meta_monitor_is_primary:
  * @monitor: A #MetaMonitor object
@@ -527,13 +540,6 @@ meta_monitor_get_current_resolution (MetaMonitor *monitor,
 
   *width = priv->spec.width;
   *height = priv->spec.height;
-}
-
-void
-meta_monitor_derive_layout (MetaMonitor  *monitor,
-                            MtkRectangle *layout)
-{
-  META_MONITOR_GET_CLASS (monitor)->derive_layout (monitor, layout);
 }
 
 void
@@ -909,6 +915,8 @@ meta_monitor_create_backlight (MetaMonitor *monitor)
   g_autoptr (MetaBacklight) backlight = NULL;
   g_autoptr (GError) error = NULL;
 
+  g_clear_object (&priv->backlight);
+
   backlight = meta_output_create_backlight (main_output, &error);
   if (!backlight)
     {
@@ -949,6 +957,10 @@ meta_monitor_normal_generate_modes (MetaMonitorNormal *monitor_normal)
 
   output = meta_monitor_get_main_output (monitor);
   output_info = meta_output_get_info (output);
+
+  if (!output_info->modes)
+    return;
+
   preferred_mode = output_info->preferred_mode;
   preferred_mode_flags = meta_crtc_mode_get_info (preferred_mode)->flags;
 
@@ -1027,7 +1039,6 @@ reset_normal_monitor (MetaMonitorNormal *monitor_normal,
   monitor_priv->preferred_mode = NULL;
   monitor_priv->current_mode = NULL;
   meta_monitor_normal_generate_modes (monitor_normal);
-  g_assert (monitor_priv->preferred_mode);
 
   g_clear_list (&monitor_priv->color_modes, NULL);
   meta_monitor_init_supported_color_modes (monitor);
@@ -1158,12 +1169,6 @@ meta_monitor_normal_class_init (MetaMonitorNormalClass *klass)
   monitor_class->calculate_crtc_pos = meta_monitor_normal_calculate_crtc_pos;
   monitor_class->get_suggested_position = meta_monitor_normal_get_suggested_position;
   monitor_class->update_outputs = meta_monitor_normal_update_outputs;
-}
-
-uint32_t
-meta_monitor_tiled_get_tile_group_id (MetaMonitorTiled *monitor_tiled)
-{
-  return monitor_tiled->tile_group_id;
 }
 
 gboolean
@@ -1897,7 +1902,6 @@ meta_monitor_tiled_new (MetaMonitorManager  *monitor_manager,
                         MetaOutput          *output,
                         GError             **error)
 {
-  const MetaOutputInfo *output_info = meta_output_get_info (output);
   g_autolist (MetaOutput) outputs = NULL;
   MetaMonitorTiled *monitor_tiled;
   MetaMonitor *monitor;
@@ -1911,8 +1915,6 @@ meta_monitor_tiled_new (MetaMonitorManager  *monitor_manager,
 
   monitor_priv->backend = meta_monitor_manager_get_backend (monitor_manager);
   monitor_tiled->monitor_manager = monitor_manager;
-
-  monitor_tiled->tile_group_id = output_info->tile_info.group_id;
 
   origin_output = output;
   outputs = find_tiled_monitor_outputs (meta_output_get_gpu (output),
@@ -2837,6 +2839,29 @@ meta_monitor_get_color_mode (MetaMonitor *monitor)
 
   output = meta_monitor_get_main_output (monitor);
   return meta_output_get_color_mode (output);
+}
+
+/**
+ * meta_monitor_get_color_mode_string:
+ * @monitor: A #MetaMonitor object
+ *
+ * Get the color mode of the monitor as a string.
+ *
+ * Returns: The color mode of the monitor.
+ */
+const char *
+meta_monitor_get_color_mode_string (MetaMonitor *monitor)
+{
+  switch (meta_monitor_get_color_mode (monitor))
+    {
+    case META_COLOR_MODE_DEFAULT:
+      return "default";
+    case META_COLOR_MODE_BT2100:
+      return "bt2100";
+    case META_COLOR_MODE_SDR_NATIVE:
+      return "sdr-native";
+    }
+  g_assert_not_reached ();
 }
 
 gboolean

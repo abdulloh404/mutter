@@ -35,7 +35,6 @@
 
 #include "cogl/cogl-debug.h"
 #include "cogl/cogl-context-private.h"
-#include "cogl/cogl-display-private.h"
 #include "cogl/cogl-renderer-private.h"
 #include "cogl/cogl-util.h"
 #include "cogl/cogl-texture-private.h"
@@ -98,7 +97,6 @@ typedef struct _CoglFramebufferPrivate
   float viewport_width;
   float viewport_height;
   int viewport_age;
-  int viewport_age_for_scissor_workaround;
 
   CoglClipStack *clip_stack;
 
@@ -213,6 +211,8 @@ cogl_framebuffer_constructed (GObject *object)
   CoglFramebufferPrivate *priv =
     cogl_framebuffer_get_instance_private (framebuffer);
 
+  G_OBJECT_CLASS (cogl_framebuffer_parent_class)->constructed (object);
+
   g_assert (priv->context);
 
   priv->internal_format = COGL_PIXEL_FORMAT_RGBA_8888_PRE;
@@ -221,7 +221,6 @@ cogl_framebuffer_constructed (GObject *object)
   priv->viewport_width = priv->width;
   priv->viewport_height = priv->height;
   priv->viewport_age = 0;
-  priv->viewport_age_for_scissor_workaround = -1;
   priv->dither_enabled = TRUE;
   priv->depth_writing_enabled = TRUE;
   priv->depth_buffer_clear_needed = TRUE;
@@ -266,8 +265,7 @@ cogl_framebuffer_constructed (GObject *object)
    * we don't have to worry about retaining references to OpenGL
    * texture coordinates that may later become invalid.
    */
-  priv->context->framebuffers = g_list_prepend (priv->context->framebuffers,
-                                                framebuffer);
+  cogl_context_prepend_framebuffer (priv->context, framebuffer);
 }
 
 void
@@ -309,12 +307,12 @@ cogl_framebuffer_dispose (GObject *object)
   g_clear_object (&priv->projection_stack);
   g_clear_object (&priv->journal);
 
-  ctx->framebuffers = g_list_remove (ctx->framebuffers, framebuffer);
+  cogl_context_remove_framebuffer (ctx, framebuffer);
 
-  if (ctx->current_draw_buffer == framebuffer)
-    ctx->current_draw_buffer = NULL;
-  if (ctx->current_read_buffer == framebuffer)
-    ctx->current_read_buffer = NULL;
+  if (cogl_context_get_current_draw_buffer (ctx) == framebuffer)
+    cogl_context_set_current_draw_buffer (ctx, NULL);
+  if (cogl_context_get_current_read_buffer (ctx) == framebuffer)
+    cogl_context_set_current_read_buffer (ctx, NULL);
 
   g_clear_object (&priv->driver);
 
@@ -562,7 +560,7 @@ cogl_framebuffer_clear4f (CoglFramebuffer *framebuffer,
   if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_RECTANGLES)) &&
       buffers & COGL_BUFFER_BIT_COLOR)
     {
-      priv->context->journal_rectangles_color = 1;
+      cogl_context_set_journal_rectangles_color (priv->context, 1);
     }
 
   COGL_NOTE (DRAW, "Clear end");
@@ -1169,9 +1167,9 @@ cogl_framebuffer_set_depth_write_enabled (CoglFramebuffer *framebuffer,
 
   priv->depth_writing_enabled = depth_write_enabled;
 
-  if (priv->context->current_draw_buffer == framebuffer)
-    priv->context->current_draw_buffer_changes |=
-      COGL_FRAMEBUFFER_STATE_DEPTH_WRITE;
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
+    cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                  COGL_FRAMEBUFFER_STATE_DEPTH_WRITE);
 }
 
 gboolean
@@ -1268,7 +1266,7 @@ _cogl_framebuffer_try_fast_read_pixel (CoglFramebuffer *framebuffer,
       y < priv->clear_clip_y1)
     {
       uint8_t *pixel;
-      GError *ignore_error = NULL;
+      g_autoptr (GError) ignore_error = NULL;
 
       /* we currently only care about cases where the premultiplied or
        * unpremultipled colors are equivalent... */
@@ -1280,10 +1278,7 @@ _cogl_framebuffer_try_fast_read_pixel (CoglFramebuffer *framebuffer,
                                 COGL_BUFFER_MAP_HINT_DISCARD,
                                 &ignore_error);
       if (pixel == NULL)
-        {
-          g_error_free (ignore_error);
-          return FALSE;
-        }
+        return FALSE;
 
       pixel[0] = (uint8_t) (priv->clear_color_red * 255.0f);
       pixel[1] = (uint8_t) (priv->clear_color_green * 255.0f);
@@ -1354,12 +1349,11 @@ cogl_framebuffer_read_pixels_into_bitmap (CoglFramebuffer *framebuffer,
                                           CoglReadPixelsFlags source,
                                           CoglBitmap *bitmap)
 {
-  GError *ignore_error = NULL;
+  g_autoptr (GError) ignore_error = NULL;
   gboolean status =
     _cogl_framebuffer_read_pixels_into_bitmap (framebuffer,
                                                x, y, source, bitmap,
                                                &ignore_error);
-  g_clear_error (&ignore_error);
   return status;
 }
 
@@ -1441,16 +1435,10 @@ cogl_can_blit_between_formats (CoglPixelFormat src_format,
   return TRUE;
 }
 
-gboolean
-cogl_framebuffer_blit (CoglFramebuffer *framebuffer,
-                       CoglFramebuffer *dst,
-                       int src_x,
-                       int src_y,
-                       int dst_x,
-                       int dst_y,
-                       int width,
-                       int height,
-                       GError **error)
+static gboolean
+cogl_framebuffer_blit_setup (CoglFramebuffer  *framebuffer,
+                             CoglFramebuffer  *dst,
+                             GError          **error)
 {
   CoglFramebufferPrivate *priv =
     cogl_framebuffer_get_instance_private (framebuffer);
@@ -1458,8 +1446,6 @@ cogl_framebuffer_blit (CoglFramebuffer *framebuffer,
     cogl_framebuffer_get_instance_private (dst);
   CoglContext *ctx = cogl_framebuffer_get_context (framebuffer);
   CoglDriver *driver = cogl_context_get_driver (ctx);
-  int src_x1, src_y1, src_x2, src_y2;
-  int dst_x1, dst_y1, dst_x2, dst_y2;
 
   if (!cogl_driver_has_feature (driver, COGL_FEATURE_ID_BLIT_FRAMEBUFFER))
     {
@@ -1501,46 +1487,110 @@ cogl_framebuffer_blit (CoglFramebuffer *framebuffer,
    * make sure that the clip state gets updated the next time we flush
    * framebuffer state by marking the current framebuffer's clip state
    * as changed */
-  ctx->current_draw_buffer_changes |= COGL_FRAMEBUFFER_STATE_CLIP;
+  cogl_context_add_current_draw_buffer_changes (ctx, COGL_FRAMEBUFFER_STATE_CLIP);
+
+  return TRUE;
+}
+
+static void
+cogl_framebuffer_blit_box (CoglFramebuffer *framebuffer,
+                           CoglFramebuffer *dst,
+                           int              src_x1,
+                           int              src_y1,
+                           int              src_x2,
+                           int              src_y2,
+                           int              dst_x_offset,
+                           int              dst_y_offset)
+{
+  CoglContext *ctx = cogl_framebuffer_get_context (framebuffer);
+  CoglDriver *driver = cogl_context_get_driver (ctx);
+  int dst_x1, dst_y1, dst_x2, dst_y2;
+
+  dst_x1 = src_x1 + dst_x_offset;
+  dst_x2 = src_x2 + dst_x_offset;
 
   /* Offscreens we do the normal way, onscreens need an y-flip. Even if
    * we consider offscreens to be rendered upside-down, the offscreen
    * orientation is in this function's API. */
-  if (cogl_framebuffer_is_y_flipped (framebuffer))
-    {
-      src_x1 = src_x;
-      src_y1 = src_y;
-      src_x2 = src_x + width;
-      src_y2 = src_y + height;
-    }
-  else
-    {
-      src_x1 = src_x;
-      src_y1 = cogl_framebuffer_get_height (framebuffer) - src_y;
-      src_x2 = src_x + width;
-      src_y2 = src_y1 - height;
-    }
-
   if (cogl_framebuffer_is_y_flipped (dst))
     {
-      dst_x1 = dst_x;
-      dst_y1 = dst_y;
-      dst_x2 = dst_x + width;
-      dst_y2 = dst_y + height;
+      dst_y1 = src_y1 + dst_y_offset;
+      dst_y2 = src_y2 + dst_y_offset;
     }
   else
     {
-      dst_x1 = dst_x;
-      dst_y1 = cogl_framebuffer_get_height (dst) - dst_y;
-      dst_x2 = dst_x + width;
-      dst_y2 = dst_y1 - height;
+      dst_y1 = cogl_framebuffer_get_height (dst) - src_y1 - dst_y_offset;
+      dst_y2 = dst_y1 - (src_y2 - src_y1);
+    }
+
+  if (!cogl_framebuffer_is_y_flipped (framebuffer))
+    {
+      src_y1 = cogl_framebuffer_get_height (framebuffer) - src_y1;
+      src_y2 = src_y1 - (dst_y2 - dst_y1);
     }
 
   GE (driver, glBlitFramebuffer (src_x1, src_y1, src_x2, src_y2,
                                  dst_x1, dst_y1, dst_x2, dst_y2,
                                  GL_COLOR_BUFFER_BIT,
                                  GL_NEAREST));
+}
 
+gboolean
+cogl_framebuffer_blit_region (CoglFramebuffer  *framebuffer,
+                              CoglFramebuffer  *dst,
+                              const MtkRegion  *src_region,
+                              int               dst_x_offset,
+                              int               dst_y_offset,
+                              GError          **error)
+{
+  int num_rects, i;
+
+  if (!cogl_framebuffer_blit_setup (framebuffer, dst, error))
+    return FALSE;
+
+  num_rects = mtk_region_num_rectangles (src_region);
+  for (i = 0; i < num_rects; i++)
+    {
+      int x1, y1, x2, y2;
+
+      mtk_region_get_box (src_region, i, &x1, &y1, &x2, &y2);
+      cogl_framebuffer_blit_box (framebuffer,
+                                 dst,
+                                 x1,
+                                 y1,
+                                 x2,
+                                 y2,
+                                 dst_x_offset,
+                                 dst_y_offset);
+    }
+
+  return TRUE;
+}
+
+gboolean
+cogl_framebuffer_blit (CoglFramebuffer  *framebuffer,
+                       CoglFramebuffer  *dst,
+                       int               src_x,
+                       int               src_y,
+                       int               dst_x,
+                       int               dst_y,
+                       int               width,
+                       int               height,
+                       GError          **error)
+{
+  g_autoptr (MtkRegion) src_region = NULL;
+
+  if (!cogl_framebuffer_blit_setup (framebuffer, dst, error))
+    return FALSE;
+
+  cogl_framebuffer_blit_box (framebuffer,
+                             dst,
+                             src_x,
+                             src_y,
+                             src_x + width,
+                             src_y + height,
+                             dst_x - src_x,
+                             dst_y - src_y);
   return TRUE;
 }
 
@@ -1589,10 +1639,10 @@ cogl_framebuffer_push_matrix (CoglFramebuffer *framebuffer)
     _cogl_framebuffer_get_modelview_stack (framebuffer);
   cogl_matrix_stack_push (modelview_stack);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_MODELVIEW;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_MODELVIEW);
     }
 }
 
@@ -1605,10 +1655,10 @@ cogl_framebuffer_pop_matrix (CoglFramebuffer *framebuffer)
     _cogl_framebuffer_get_modelview_stack (framebuffer);
   cogl_matrix_stack_pop (modelview_stack);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_MODELVIEW;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_MODELVIEW);
     }
 }
 
@@ -1624,10 +1674,10 @@ cogl_framebuffer_scale (CoglFramebuffer *framebuffer,
     _cogl_framebuffer_get_modelview_stack (framebuffer);
   cogl_matrix_stack_scale (modelview_stack, x, y, z);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_MODELVIEW;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_MODELVIEW);
     }
 }
 
@@ -1643,10 +1693,10 @@ cogl_framebuffer_translate (CoglFramebuffer *framebuffer,
     _cogl_framebuffer_get_modelview_stack (framebuffer);
   cogl_matrix_stack_translate (modelview_stack, x, y, z);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_MODELVIEW;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_MODELVIEW);
     }
 }
 
@@ -1663,10 +1713,10 @@ cogl_framebuffer_rotate (CoglFramebuffer *framebuffer,
     _cogl_framebuffer_get_modelview_stack (framebuffer);
   cogl_matrix_stack_rotate (modelview_stack, angle, x, y, z);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_MODELVIEW;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_MODELVIEW);
     }
 }
 
@@ -1680,10 +1730,10 @@ cogl_framebuffer_transform (CoglFramebuffer         *framebuffer,
     _cogl_framebuffer_get_modelview_stack (framebuffer);
   cogl_matrix_stack_multiply (modelview_stack, matrix);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_MODELVIEW;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_MODELVIEW);
     }
 }
 
@@ -1706,10 +1756,10 @@ cogl_framebuffer_perspective (CoglFramebuffer *framebuffer,
                             z_near,
                             z_far);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_PROJECTION;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_PROJECTION);
     }
 }
 
@@ -1741,10 +1791,10 @@ cogl_framebuffer_frustum (CoglFramebuffer *framebuffer,
                              z_near,
                              z_far);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_PROJECTION;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_PROJECTION);
     }
 }
 
@@ -1770,10 +1820,10 @@ cogl_framebuffer_orthographic (CoglFramebuffer *framebuffer,
   graphene_matrix_init_ortho (&ortho, x_1, x_2, y_2, y_1, near, far);
   cogl_matrix_stack_set (projection_stack, &ortho);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_PROJECTION;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_PROJECTION);
     }
 }
 
@@ -1797,10 +1847,10 @@ cogl_framebuffer_set_modelview_matrix (CoglFramebuffer         *framebuffer,
     _cogl_framebuffer_get_modelview_stack (framebuffer);
   cogl_matrix_stack_set (modelview_stack, matrix);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_MODELVIEW;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_MODELVIEW);
     }
 }
 
@@ -1829,10 +1879,10 @@ cogl_framebuffer_set_projection_matrix (CoglFramebuffer         *framebuffer,
 
   cogl_matrix_stack_set (projection_stack, matrix);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_PROJECTION;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_PROJECTION);
     }
 }
 
@@ -1865,10 +1915,10 @@ cogl_framebuffer_push_rectangle_clip (CoglFramebuffer *framebuffer,
                                      projection_entry,
                                      viewport);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_CLIP;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_CLIP);
     }
 }
 
@@ -1883,10 +1933,10 @@ cogl_framebuffer_push_region_clip (CoglFramebuffer *framebuffer,
     cogl_clip_stack_push_region (priv->clip_stack,
                                  region);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_CLIP;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_CLIP);
     }
 }
 
@@ -1898,10 +1948,10 @@ cogl_framebuffer_pop_clip (CoglFramebuffer *framebuffer)
 
   priv->clip_stack = _cogl_clip_stack_pop (priv->clip_stack);
 
-  if (priv->context->current_draw_buffer == framebuffer)
+  if (cogl_context_get_current_draw_buffer (priv->context) == framebuffer)
     {
-      priv->context->current_draw_buffer_changes |=
-        COGL_FRAMEBUFFER_STATE_CLIP;
+      cogl_context_add_current_draw_buffer_changes (priv->context,
+                                                    COGL_FRAMEBUFFER_STATE_CLIP);
     }
 }
 

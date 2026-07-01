@@ -1,5 +1,5 @@
 project('mutter', 'c',
-  version: '50.1',
+  version: '51.alpha',
   meson_version: '>= 1.5.0',
   license: 'GPL-2.0-or-later',
 )
@@ -7,7 +7,7 @@ project('mutter', 'c',
 split_version = meson.project_version().split('.')
 
 # API version, bump each development cycle
-libmutter_api_version = '18'
+libmutter_api_version = '51'
 
 mutter_srcdir = meson.current_source_dir()
 mutter_builddir = meson.current_build_dir()
@@ -48,7 +48,7 @@ umockdev_req = '>= 0.3.0'
 
 # wayland version requirements
 wayland_server_req = '>= 1.24'
-wayland_protocols_req = '>= 1.47'
+wayland_protocols_req = '>= 1.48'
 
 # native backend version requirements
 libinput_req = '>= 1.30.0'
@@ -228,70 +228,41 @@ if not have_egl
   error('Wayland support requires EGL to be enabled')
 endif
 
-have_logind = get_option('logind')
-if have_logind
-  logind_dep = dependency('libsystemd', required: false)
+logind_dep = dependency('libsystemd', required: false)
 
-  if not logind_dep.found()
-    logind_dep = dependency('libelogind', required: false)
-  endif
-
-  if not logind_dep.found()
-    error('No logind provider dependency found: tried libsystemd and libelogind')
-  endif
+if not logind_dep.found()
+  logind_dep = dependency('libelogind', required: false)
 endif
 
-have_libgudev = get_option('udev')
-if have_libgudev
-  if not have_logind
-    error('The udev support requires logind')
-  endif
-
-  libudev_dep = dependency('libudev', version: udev_req)
-  gudev_dep = dependency('gudev-1.0', version: gudev_req)
-  udev_dep = dependency('udev')
-
-  udev_dir = get_option('udev_dir')
-  if udev_dir == ''
-    udev_dir = udev_dep.get_variable('udevdir')
-  endif
+if not logind_dep.found()
+  error('No logind provider dependency found: tried libsystemd and libelogind')
 endif
 
-have_native_backend = get_option('native_backend')
-if have_native_backend
-  libgbm_dep = dependency('gbm', version: gbm_req)
-  libinput_dep = dependency('libinput', version: libinput_req)
+libudev_dep = dependency('libudev', version: udev_req)
+gudev_dep = dependency('gudev-1.0', version: gudev_req)
+udev_dep = dependency('udev')
 
-  if not have_logind
-    error('The native backend requires logind to be enabled')
-  endif
-
-  if not have_egl
-    error('The native backend requires EGL to be enabled')
-  endif
-
-  if not have_gles2
-    error('The native backend requires GLESv2 to be enabled')
-  endif
-
-  if not have_libgudev
-    error('The native backend requires udev to be enabled')
-  endif
+udev_dir = get_option('udev_dir')
+if udev_dir == ''
+  udev_dir = udev_dep.get_variable('udevdir')
 endif
+
+libgbm_dep = dependency('gbm', version: gbm_req)
+libinput_dep = dependency('libinput', version: libinput_req)
+
+
+if not have_egl
+  error('The native backend requires EGL to be enabled')
+endif
+
+if not have_gles2
+  error('The native backend requires GLESv2 to be enabled')
+endif
+
 
 have_drm_plane_size_hint = cc.has_type('struct drm_plane_size_hint',
                                         dependencies: libdrm_dep,
                                         prefix: '#include <drm_mode.h>')
-
-have_egl_device = get_option('egl_device')
-
-have_wayland_eglstream = get_option('wayland_eglstream')
-if have_wayland_eglstream
-  wayland_eglstream_protocols_dep = dependency('wayland-eglstream-protocols')
-  dl_dep = cc.find_library('dl', required: true)
-
-endif
-
 
 have_libwacom = get_option('libwacom')
 if have_libwacom
@@ -316,10 +287,9 @@ endif
 have_devkit = get_option('devkit').enable_auto_if(
   gtk4_dep.found() and
   libadwaita_dep.found() and
-  have_native_backend and
   have_remote_desktop
 ).enabled()
-if have_devkit and (not gtk4_dep.found() or not libadwaita_dep.found() or not have_native_backend or not have_remote_desktop)
+if have_devkit and (not gtk4_dep.found() or not libadwaita_dep.found() or not have_remote_desktop)
   error('MDK requires gtk4 @0@, libadwaita, the native backend, and remote desktop'.format(gtk4_req))
 endif
 
@@ -360,7 +330,7 @@ int main (int argc, char ** argv) {
 ''', name : 'timerfd_create(2) system call')
 
 have_documentation = get_option('docs')
-have_tests = get_option('tests').enable_auto_if(have_native_backend).enabled()
+have_tests = get_option('tests').allowed()
 have_mutter_tests = false
 have_cogl_tests = false
 have_clutter_tests = false
@@ -375,9 +345,7 @@ if have_tests
   libevdev_dep = dependency('libevdev', required: false)
   umockdev_dep = dependency('umockdev-1.0', version: umockdev_req)
 
-  if not have_native_backend
-    error('Tests require the native backend to be enabled')
-  endif
+
 
   have_mutter_tests = get_option('mutter_tests')
   if have_mutter_tests
@@ -391,19 +359,11 @@ if have_tests
   endif
   have_kvm_tests = get_option('kvm_tests')
   if have_kvm_tests
-    if not have_native_backend
-      error('KVM tests need the native backend tests')
-    endif
     if host_machine.cpu_family() != 'x86_64'
       error('KVM tests are only supported on x86_64')
     endif
   endif
   have_tty_tests = get_option('tty_tests')
-  if have_tty_tests
-    if not have_native_backend
-      error('TTY tests need the native backend tests')
-    endif
-  endif
 
   have_cogl_tests = get_option('cogl_tests')
   have_clutter_tests = get_option('clutter_tests')
@@ -558,15 +518,10 @@ cdata.set('HAVE_EGL', have_egl)
 cdata.set('HAVE_GL', have_gl)
 cdata.set('HAVE_GLES2', have_gles2)
 cdata.set('HAVE_XWAYLAND', have_xwayland)
-cdata.set('HAVE_LOGIND', have_logind)
-cdata.set('HAVE_NATIVE_BACKEND', have_native_backend)
 cdata.set('HAVE_REMOTE_DESKTOP', have_remote_desktop)
 cdata.set('HAVE_DEVKIT', have_devkit)
 cdata.set('HAVE_GNOME_DESKTOP', have_gnome_desktop)
 cdata.set('HAVE_SOUND_PLAYER', have_sound_player)
-cdata.set('HAVE_EGL_DEVICE', have_egl_device)
-cdata.set('HAVE_WAYLAND_EGLSTREAM', have_wayland_eglstream)
-cdata.set('HAVE_LIBGUDEV', have_libgudev)
 cdata.set('HAVE_LIBWACOM', have_libwacom)
 cdata.set('HAVE_LIBWACOM_GET_NUM_RINGS', have_libwacom_get_num_rings)
 cdata.set('HAVE_STARTUP_NOTIFICATION', have_startup_notification)
@@ -746,15 +701,11 @@ summary('OpenGL', have_gl, section: 'Rendering APIs')
 summary('GLES2', have_gles2, section: 'Rendering APIs')
 summary('EGL', have_egl, section: 'Rendering APIs')
 
-summary('Wayland EGLStream', have_wayland_eglstream, section: 'Options')
 summary('XWayland', have_xwayland, section: 'Options')
-summary('Native Backend', have_native_backend, section: 'Options')
-summary('EGL Device', have_egl_device, section: 'Options')
 summary('Remote desktop', have_remote_desktop, section: 'Options')
 summary('Development Kit', have_devkit, section: 'Options')
 summary('libgnome-desktop', have_gnome_desktop, section: 'Options')
 summary('Sound player', have_sound_player, section: 'Options')
-summary('gudev', have_libgudev, section: 'Options')
 summary('Wacom', have_libwacom, section: 'Options')
 summary('Fonts', have_fonts, section: 'Options')
 summary('Startup notification', have_startup_notification, section: 'Options')

@@ -63,12 +63,10 @@ if have_egl
   ]
 endif
 
-if have_libgudev
-  mutter_pkg_private_deps += [
-    gudev_dep,
-    libudev_dep,
-  ]
-endif
+mutter_pkg_private_deps += [
+  gudev_dep,
+  libudev_dep,
+]
 
 if have_startup_notification
   mutter_pkg_private_deps += [
@@ -115,29 +113,12 @@ if have_xwayland
   ]
 endif
 
-if have_logind
-  mutter_pkg_private_deps += [
-    logind_dep,
-  ]
-endif
-
-if have_native_backend
-  mutter_pkg_private_deps += [
-    libinput_dep,
-    libgbm_dep,
-    xkbcommon_dep,
-  ]
-endif
-
-
-if have_wayland_eglstream
-  mutter_lib_deps += [
-    dl_dep,
-  ]
-  mutter_pkg_private_deps += [
-    wayland_eglstream_protocols_dep,
-  ]
-endif
+mutter_pkg_private_deps += [
+  logind_dep,
+  libinput_dep,
+  libgbm_dep,
+  xkbcommon_dep,
+]
 
 mutter_deps = [
   mutter_pkg_deps,
@@ -160,7 +141,6 @@ endif
 mutter_sources = [
   'backends/edid.h',
   'backends/edid-parse.c',
-  'backends/gsm-inhibitor-flag.h',
   'backends/meta-a11y-manager.c',
   'backends/meta-a11y-manager.h',
   'backends/meta-backend.c',
@@ -444,13 +424,6 @@ if have_xwayland
 endif
 
 
-if have_egl_device
-  mutter_sources += [
-    'backends/native/meta-render-device-egl-stream.c',
-    'backends/native/meta-render-device-egl-stream.h',
-  ]
-endif
-
 if have_egl
   mutter_sources += [
     'backends/meta-egl.c',
@@ -469,40 +442,46 @@ endif
 
 if have_remote_desktop
   mutter_sources += [
+    'backends/meta-clipboard-session.c',
+    'backends/meta-clipboard-session.h',
     'backends/meta-eis.c',
     'backends/meta-eis.h',
     'backends/meta-eis-client.c',
     'backends/meta-eis-client.h',
     'backends/meta-eis-viewport.c',
     'backends/meta-eis-viewport.h',
+    'backends/meta-eis-monitor-viewport.c',
+    'backends/meta-eis-monitor-viewport.h',
     'backends/meta-remote-desktop.c',
     'backends/meta-remote-desktop.h',
     'backends/meta-remote-desktop-session.c',
     'backends/meta-remote-desktop-session.h',
     'backends/meta-screen-cast.c',
     'backends/meta-screen-cast.h',
-    'backends/meta-screen-cast-area-stream.c',
-    'backends/meta-screen-cast-area-stream.h',
-    'backends/meta-screen-cast-area-stream-src.c',
-    'backends/meta-screen-cast-area-stream-src.h',
-    'backends/meta-screen-cast-monitor-stream.c',
-    'backends/meta-screen-cast-monitor-stream.h',
-    'backends/meta-screen-cast-monitor-stream-src.c',
-    'backends/meta-screen-cast-monitor-stream-src.h',
-    'backends/meta-screen-cast-virtual-stream-src.c',
-    'backends/meta-screen-cast-virtual-stream-src.h',
-    'backends/meta-screen-cast-virtual-stream.c',
-    'backends/meta-screen-cast-virtual-stream.h',
-    'backends/meta-screen-cast-window-stream-src.c',
-    'backends/meta-screen-cast-window-stream-src.h',
-    'backends/meta-screen-cast-window-stream.c',
-    'backends/meta-screen-cast-window-stream.h',
     'backends/meta-screen-cast-session.c',
     'backends/meta-screen-cast-session.h',
     'backends/meta-screen-cast-stream.c',
     'backends/meta-screen-cast-stream.h',
-    'backends/meta-screen-cast-stream-src.c',
-    'backends/meta-screen-cast-stream-src.h',
+    'backends/meta-stream-area.c',
+    'backends/meta-stream-area.h',
+    'backends/meta-stream-monitor.c',
+    'backends/meta-stream-monitor.h',
+    'backends/meta-stream-source-area.c',
+    'backends/meta-stream-source-area.h',
+    'backends/meta-stream-source-monitor.c',
+    'backends/meta-stream-source-monitor.h',
+    'backends/meta-stream-source-virtual.c',
+    'backends/meta-stream-source-virtual.h',
+    'backends/meta-stream-source-window.c',
+    'backends/meta-stream-source-window.h',
+    'backends/meta-stream-source.c',
+    'backends/meta-stream-source.h',
+    'backends/meta-stream-virtual.c',
+    'backends/meta-stream-virtual.h',
+    'backends/meta-stream-window.c',
+    'backends/meta-stream-window.h',
+    'backends/meta-stream.c',
+    'backends/meta-stream.h',
     'core/meta-selection-source-remote.c',
     'core/meta-selection-source-remote.h',
   ]
@@ -671,158 +650,157 @@ mutter_sources += [
   'wayland/meta-window-wayland.h',
 ]
 
-if have_native_backend
-  mutter_sources += [
-    'wayland/meta-wayland-drm-lease.c',
-    'wayland/meta-wayland-drm-lease.h',
-  ]
-endif
-
-if have_native_backend
-  mutter_sources += [
-    'backends/native/meta-backend-native.c',
-    'backends/native/meta-backend-native.h',
-    'backends/native/meta-backend-native-private.h',
-    'backends/native/meta-backend-native-types.h',
-    'backends/native/meta-barrier-native.c',
-    'backends/native/meta-barrier-native.h',
-    'backends/native/meta-bezier.c',
-    'backends/native/meta-bezier.h',
-    'backends/native/meta-clutter-backend-native.c',
-    'backends/native/meta-clutter-backend-native.h',
-    'backends/native/meta-crtc-kms.c',
-    'backends/native/meta-crtc-kms.h',
-    'backends/native/meta-crtc-native.c',
-    'backends/native/meta-crtc-native.h',
-    'backends/native/meta-crtc-mode-kms.c',
-    'backends/native/meta-crtc-mode-kms.h',
-    'backends/native/meta-crtc-mode-virtual.c',
-    'backends/native/meta-crtc-mode-virtual.h',
-    'backends/native/meta-crtc-virtual.c',
-    'backends/native/meta-crtc-virtual.h',
-    'backends/native/meta-cursor-renderer-native.c',
-    'backends/native/meta-cursor-renderer-native.h',
-    'backends/native/meta-device-pool-private.h',
-    'backends/native/meta-device-pool.c',
-    'backends/native/meta-device-pool.h',
-    'backends/native/meta-drm-buffer-dumb.c',
-    'backends/native/meta-drm-buffer-dumb.h',
-    'backends/native/meta-drm-buffer-gbm.c',
-    'backends/native/meta-drm-buffer-gbm.h',
-    'backends/native/meta-drm-buffer-import.c',
-    'backends/native/meta-drm-buffer-import.h',
-    'backends/native/meta-drm-buffer-private.h',
-    'backends/native/meta-drm-buffer.c',
-    'backends/native/meta-drm-buffer.h',
-    'backends/native/meta-egl-gbm.c',
-    'backends/native/meta-egl-gbm.h',
-    'backends/native/meta-gpu-kms.c',
-    'backends/native/meta-gpu-kms.h',
-    'backends/native/meta-frame-native.c',
-    'backends/native/meta-frame-native.h',
-    'backends/native/meta-input-device-native.c',
-    'backends/native/meta-input-device-native.h',
-    'backends/native/meta-input-device-tool-native.c',
-    'backends/native/meta-input-device-tool-native.h',
-    'backends/native/meta-input-settings-native.c',
-    'backends/native/meta-input-settings-native.h',
-    'backends/native/meta-keyboard-a11y.c',
-    'backends/native/meta-keyboard-a11y.h',
-    'backends/native/meta-keymap-native-private.h',
-    'backends/native/meta-keymap-native.c',
-    'backends/native/meta-keymap-native.h',
-    'backends/native/meta-monitor-manager-native.c',
-    'backends/native/meta-monitor-manager-native.h',
-    'backends/native/meta-output-kms.c',
-    'backends/native/meta-output-kms.h',
-    'backends/native/meta-output-native.c',
-    'backends/native/meta-output-native.h',
-    'backends/native/meta-output-virtual.c',
-    'backends/native/meta-output-virtual.h',
-    'backends/native/meta-kms-connector-private.h',
-    'backends/native/meta-kms-connector.c',
-    'backends/native/meta-kms-connector.h',
-    'backends/native/meta-kms-crtc-private.h',
-    'backends/native/meta-kms-crtc.c',
-    'backends/native/meta-kms-crtc.h',
-    'backends/native/meta-kms-cursor-manager.c',
-    'backends/native/meta-kms-cursor-manager.h',
-    'backends/native/meta-kms-device-private.h',
-    'backends/native/meta-kms-device.c',
-    'backends/native/meta-kms-device.h',
-    'backends/native/meta-kms-impl-device-atomic.c',
-    'backends/native/meta-kms-impl-device-atomic.h',
-    'backends/native/meta-kms-impl-device-dummy.c',
-    'backends/native/meta-kms-impl-device-dummy.h',
-    'backends/native/meta-kms-impl-device-simple.c',
-    'backends/native/meta-kms-impl-device-simple.h',
-    'backends/native/meta-kms-impl-device.c',
-    'backends/native/meta-kms-impl-device.h',
-    'backends/native/meta-kms-impl.c',
-    'backends/native/meta-kms-impl.h',
-    'backends/native/meta-drm-lease.c',
-    'backends/native/meta-drm-lease.h',
-    'backends/native/meta-kms-mode.c',
-    'backends/native/meta-kms-mode.h',
-    'backends/native/meta-kms-page-flip.c',
-    'backends/native/meta-kms-page-flip-private.h',
-    'backends/native/meta-kms-plane.c',
-    'backends/native/meta-kms-plane-private.h',
-    'backends/native/meta-kms-plane.h',
-    'backends/native/meta-kms-private.h',
-    'backends/native/meta-kms-types-private.h',
-    'backends/native/meta-kms-types.h',
-    'backends/native/meta-kms-update-private.h',
-    'backends/native/meta-kms-update.c',
-    'backends/native/meta-kms-update.h',
-    'backends/native/meta-kms-utils.c',
-    'backends/native/meta-kms-utils.h',
-    'backends/native/meta-kms.c',
-    'backends/native/meta-kms.h',
-    'backends/native/meta-onscreen-native.c',
-    'backends/native/meta-onscreen-native.h',
-    'backends/native/meta-pointer-constraint-native.c',
-    'backends/native/meta-pointer-constraint-native.h',
-    'backends/native/meta-render-device-gbm.c',
-    'backends/native/meta-render-device-gbm.h',
-    'backends/native/meta-render-device-private.h',
-    'backends/native/meta-render-device-surfaceless.c',
-    'backends/native/meta-render-device-surfaceless.h',
-    'backends/native/meta-render-device.c',
-    'backends/native/meta-render-device.h',
-    'backends/native/meta-renderer-native-gles3.c',
-    'backends/native/meta-renderer-native-gles3.h',
-    'backends/native/meta-renderer-native-private.h',
-    'backends/native/meta-renderer-native.c',
-    'backends/native/meta-renderer-native.h',
-    'backends/native/meta-renderer-view-native.c',
-    'backends/native/meta-renderer-view-native.h',
-    'backends/native/meta-seat-impl.c',
-    'backends/native/meta-seat-impl.h',
-    'backends/native/meta-seat-native.c',
-    'backends/native/meta-seat-native.h',
-    'backends/native/meta-sprite-native.c',
-    'backends/native/meta-sprite-native.h',
-    'backends/native/meta-stage-native.c',
-    'backends/native/meta-stage-native.h',
-    'backends/native/meta-thread-impl.c',
-    'backends/native/meta-thread-impl.h',
-    'backends/native/meta-thread-private.h',
-    'backends/native/meta-thread.c',
-    'backends/native/meta-thread.h',
-    'backends/native/meta-thread-private.h',
-    'backends/native/meta-virtual-input-device-native.c',
-    'backends/native/meta-virtual-input-device-native.h',
-    'backends/native/meta-virtual-monitor-native.c',
-    'backends/native/meta-virtual-monitor-native.h',
-    'backends/native/meta-xkb-utils.c',
-    'backends/native/meta-xkb-utils.h',
-    'compositor/meta-compositor-native.c',
-    'compositor/meta-compositor-native.h',
-    'compositor/meta-compositor-view-native.c',
-    'compositor/meta-compositor-view-native.h',
-  ]
-endif
+mutter_sources += [
+  'wayland/meta-wayland-drm-lease.c',
+  'wayland/meta-wayland-drm-lease.h',
+  'backends/native/meta-backend-native.c',
+  'backends/native/meta-backend-native.h',
+  'backends/native/meta-backend-native-private.h',
+  'backends/native/meta-backend-native-types.h',
+  'backends/native/meta-barrier-native.c',
+  'backends/native/meta-barrier-native.h',
+  'backends/native/meta-bezier.c',
+  'backends/native/meta-bezier.h',
+  'backends/native/meta-clutter-backend-native.c',
+  'backends/native/meta-clutter-backend-native.h',
+  'backends/native/meta-crtc-kms.c',
+  'backends/native/meta-crtc-kms.h',
+  'backends/native/meta-crtc-native.c',
+  'backends/native/meta-crtc-native.h',
+  'backends/native/meta-crtc-mode-kms.c',
+  'backends/native/meta-crtc-mode-kms.h',
+  'backends/native/meta-crtc-mode-virtual.c',
+  'backends/native/meta-crtc-mode-virtual.h',
+  'backends/native/meta-crtc-virtual.c',
+  'backends/native/meta-crtc-virtual.h',
+  'backends/native/meta-cursor-renderer-native.c',
+  'backends/native/meta-cursor-renderer-native.h',
+  'backends/native/meta-device-pool-private.h',
+  'backends/native/meta-device-pool.c',
+  'backends/native/meta-device-pool.h',
+  'backends/native/meta-drm-buffer-dumb.c',
+  'backends/native/meta-drm-buffer-dumb.h',
+  'backends/native/meta-drm-buffer-gbm.c',
+  'backends/native/meta-drm-buffer-gbm.h',
+  'backends/native/meta-drm-buffer-import.c',
+  'backends/native/meta-drm-buffer-import.h',
+  'backends/native/meta-drm-buffer-private.h',
+  'backends/native/meta-drm-buffer.c',
+  'backends/native/meta-drm-buffer.h',
+  'backends/native/meta-egl-gbm.c',
+  'backends/native/meta-egl-gbm.h',
+  'backends/native/meta-gpu-kms.c',
+  'backends/native/meta-gpu-kms.h',
+  'backends/native/meta-frame-native.c',
+  'backends/native/meta-frame-native.h',
+  'backends/native/meta-input-device-native.c',
+  'backends/native/meta-input-device-native.h',
+  'backends/native/meta-input-device-tool-native.c',
+  'backends/native/meta-input-device-tool-native.h',
+  'backends/native/meta-input-settings-native.c',
+  'backends/native/meta-input-settings-native.h',
+  'backends/native/meta-keyboard-a11y.c',
+  'backends/native/meta-keyboard-a11y.h',
+  'backends/native/meta-keymap-native-private.h',
+  'backends/native/meta-keymap-native.c',
+  'backends/native/meta-keymap-native.h',
+  'backends/native/meta-monitor-manager-native.c',
+  'backends/native/meta-monitor-manager-native.h',
+  'backends/native/meta-output-kms.c',
+  'backends/native/meta-output-kms.h',
+  'backends/native/meta-output-native.c',
+  'backends/native/meta-output-native.h',
+  'backends/native/meta-output-virtual.c',
+  'backends/native/meta-output-virtual.h',
+  'backends/native/meta-kms-connector-private.h',
+  'backends/native/meta-kms-connector.c',
+  'backends/native/meta-kms-connector.h',
+  'backends/native/meta-kms-crtc-private.h',
+  'backends/native/meta-kms-crtc.c',
+  'backends/native/meta-kms-crtc.h',
+  'backends/native/meta-kms-cursor-manager.c',
+  'backends/native/meta-kms-cursor-manager.h',
+  'backends/native/meta-kms-device-private.h',
+  'backends/native/meta-kms-device.c',
+  'backends/native/meta-kms-device.h',
+  'backends/native/meta-kms-impl-device-atomic.c',
+  'backends/native/meta-kms-impl-device-atomic.h',
+  'backends/native/meta-kms-impl-device-dummy.c',
+  'backends/native/meta-kms-impl-device-dummy.h',
+  'backends/native/meta-kms-impl-device-simple.c',
+  'backends/native/meta-kms-impl-device-simple.h',
+  'backends/native/meta-kms-impl-device.c',
+  'backends/native/meta-kms-impl-device.h',
+  'backends/native/meta-kms-impl.c',
+  'backends/native/meta-kms-impl.h',
+  'backends/native/meta-drm-lease.c',
+  'backends/native/meta-drm-lease.h',
+  'backends/native/meta-kms-mode.c',
+  'backends/native/meta-kms-mode.h',
+  'backends/native/meta-kms-page-flip.c',
+  'backends/native/meta-kms-page-flip-private.h',
+  'backends/native/meta-kms-plane.c',
+  'backends/native/meta-kms-plane-private.h',
+  'backends/native/meta-kms-plane.h',
+  'backends/native/meta-kms-private.h',
+  'backends/native/meta-kms-types-private.h',
+  'backends/native/meta-kms-types.h',
+  'backends/native/meta-kms-update-private.h',
+  'backends/native/meta-kms-update.c',
+  'backends/native/meta-kms-update.h',
+  'backends/native/meta-kms-utils.c',
+  'backends/native/meta-kms-utils.h',
+  'backends/native/meta-kms.c',
+  'backends/native/meta-kms.h',
+  'backends/native/meta-onscreen-native.c',
+  'backends/native/meta-onscreen-native.h',
+  'backends/native/meta-pointer-constraint-native.c',
+  'backends/native/meta-pointer-constraint-native.h',
+  'backends/native/meta-render-device-gbm.c',
+  'backends/native/meta-render-device-gbm.h',
+  'backends/native/meta-render-device-private.h',
+  'backends/native/meta-render-device-surfaceless.c',
+  'backends/native/meta-render-device-surfaceless.h',
+  'backends/native/meta-render-device.c',
+  'backends/native/meta-render-device.h',
+  'backends/native/meta-renderer-context-egl.c',
+  'backends/native/meta-renderer-context-egl-private.h',
+  'backends/native/meta-renderer-display-egl.c',
+  'backends/native/meta-renderer-display-egl-private.h',
+  'backends/native/meta-renderer-egl.c',
+  'backends/native/meta-renderer-egl.h',
+  'backends/native/meta-renderer-native-gles3.c',
+  'backends/native/meta-renderer-native-gles3.h',
+  'backends/native/meta-renderer-native-private.h',
+  'backends/native/meta-renderer-native.c',
+  'backends/native/meta-renderer-native.h',
+  'backends/native/meta-renderer-view-native.c',
+  'backends/native/meta-renderer-view-native.h',
+  'backends/native/meta-seat-impl.c',
+  'backends/native/meta-seat-impl.h',
+  'backends/native/meta-seat-native.c',
+  'backends/native/meta-seat-native.h',
+  'backends/native/meta-sprite-native.c',
+  'backends/native/meta-sprite-native.h',
+  'backends/native/meta-stage-native.c',
+  'backends/native/meta-stage-native.h',
+  'backends/native/meta-thread-impl.c',
+  'backends/native/meta-thread-impl.h',
+  'backends/native/meta-thread-private.h',
+  'backends/native/meta-thread.c',
+  'backends/native/meta-thread.h',
+  'backends/native/meta-thread-private.h',
+  'backends/native/meta-virtual-input-device-native.c',
+  'backends/native/meta-virtual-input-device-native.h',
+  'backends/native/meta-virtual-monitor-native.c',
+  'backends/native/meta-virtual-monitor-native.h',
+  'backends/native/meta-xkb-utils.c',
+  'backends/native/meta-xkb-utils.h',
+  'compositor/meta-compositor-native.c',
+  'compositor/meta-compositor-native.h',
+  'compositor/meta-compositor-view-native.c',
+  'compositor/meta-compositor-view-native.h',
+]
 
 if have_devkit
   mutter_sources += [
@@ -831,28 +809,14 @@ if have_devkit
   ]
 endif
 
-if have_wayland_eglstream
-  mutter_sources += [
-    'wayland/meta-wayland-egl-stream.c',
-    'wayland/meta-wayland-egl-stream.h',
-  ]
-endif
-
-if have_libgudev
-  mutter_sources += [
-    'backends/meta-backlight-sysfs.c',
-    'backends/meta-backlight-sysfs-private.h',
-    'backends/meta-udev.c',
-    'backends/meta-udev.h',
-  ]
-endif
-
-if have_logind
-  mutter_sources += [
-    'backends/meta-launcher.c',
-    'backends/meta-launcher.h',
-  ]
-endif
+mutter_sources += [
+  'backends/meta-backlight-sysfs.c',
+  'backends/meta-backlight-sysfs-private.h',
+  'backends/meta-launcher.c',
+  'backends/meta-launcher.h',
+  'backends/meta-udev.c',
+  'backends/meta-udev.h',
+]
 
 mutter_private_enum_sources = [
   'core/window-private.h',
@@ -865,14 +829,12 @@ if have_remote_desktop
   ]
 endif
 
-if have_native_backend
-  mutter_private_enum_sources += [
-    'backends/native/meta-backend-native-types.h',
-    'backends/native/meta-drm-buffer.h',
-    'backends/native/meta-kms-types.h',
-    'backends/native/meta-thread.h',
-  ]
-endif
+mutter_private_enum_sources += [
+  'backends/native/meta-backend-native-types.h',
+  'backends/native/meta-drm-buffer.h',
+  'backends/native/meta-kms-types.h',
+  'backends/native/meta-thread.h',
+]
 
 mutter_built_sources = []
 
@@ -956,16 +918,14 @@ if have_profiler
   ]
 endif
 
-if have_native_backend
-  cvt = find_program('cvt')
+cvt = find_program('cvt')
 
-  gen_default_modes = find_program('backends/native/gen-default-modes.py')
-  default_modes_h = custom_target('meta-default-modes',
-    output: 'meta-default-modes.h',
-    command: [gen_default_modes, '@OUTPUT@']
-  )
-  mutter_built_sources += default_modes_h
-endif
+gen_default_modes = find_program('backends/native/gen-default-modes.py')
+default_modes_h = custom_target('meta-default-modes',
+  output: 'meta-default-modes.h',
+  command: [gen_default_modes, '@OUTPUT@']
+)
+mutter_built_sources += default_modes_h
 
 if have_remote_desktop
   dbus_interfaces += [
@@ -977,6 +937,11 @@ if have_remote_desktop
     {
       'name': 'meta-dbus-screen-cast',
       'interface': 'org.gnome.Mutter.ScreenCast.xml',
+      'prefix': 'org.gnome.Mutter.',
+    },
+    {
+      'name': 'meta-dbus-clipboard',
+      'interface': 'org.gnome.Mutter.Clipboard.xml',
       'prefix': 'org.gnome.Mutter.',
     },
   ]
@@ -1048,10 +1013,9 @@ wayland_protocol_sources = []
 
 # Format:
 #  - protocol name
-#  - protocol type ('stable', 'staging', 'unstable', 'private', 'eglstreams')
+#  - protocol type ('stable', 'staging', 'unstable', 'private')
 #    * 'stable', 'staging' and 'unstable' are from wayland-protocols
 #    * 'private' are shipped in this repo
-#    * 'eglstreams' are from wayland-eglstream-protocols
 #  - protocol version (optional for 'stable', 'staging' and 'unstable')
 wayland_protocols = [
   ['color-management', 'staging', 1, ],
@@ -1094,12 +1058,6 @@ if have_xwayland
     ['xwayland-keyboard-grab', 'unstable', 1, ],
   ]
 endif
-if have_wayland_eglstream
-  wayland_protocols += [
-    ['wayland-eglstream-controller', 'eglstreams', ],
-  ]
-  wayland_eglstream_protocols_dir = wayland_eglstream_protocols_dep.get_variable('pkgdatadir')
-endif
 
 protocol_xmls = files()
 
@@ -1110,10 +1068,6 @@ foreach p: wayland_protocols
   if protocol_type == 'private'
     protocol_xmls += files(
       'wayland/protocol/@0@.xml'.format(protocol_name)
-    )
-  elif protocol_type == 'eglstreams'
-    protocol_xmls += files(
-      '@0@/@1@.xml'.format(wayland_eglstream_protocols_dir, protocol_name)
     )
   else
     if p.length() > 2

@@ -41,9 +41,6 @@ typedef enum _MetaRendererNativeMode
 {
   META_RENDERER_NATIVE_MODE_GBM,
   META_RENDERER_NATIVE_MODE_SURFACELESS,
-#ifdef HAVE_EGL_DEVICE
-  META_RENDERER_NATIVE_MODE_EGL_DEVICE
-#endif
 } MetaRendererNativeMode;
 
 MetaRendererNative * meta_renderer_native_new (MetaBackendNative  *backend_native,
@@ -74,8 +71,6 @@ gboolean meta_renderer_native_send_modifiers (MetaRendererNative *renderer_nativ
 gboolean meta_renderer_native_use_modifiers (MetaRendererNative *renderer_native);
 
 gboolean meta_renderer_native_has_addfb2 (MetaRendererNative *renderer_native);
-
-MetaRendererNativeMode meta_renderer_native_get_mode (MetaRendererNative *renderer_native);
 
 gboolean meta_renderer_native_choose_gbm_format (MetaKmsPlane    *kms_plane,
                                                  MetaEgl         *egl,

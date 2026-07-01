@@ -24,7 +24,6 @@
 
 #include <fcntl.h>
 #include <gio/gunixfdlist.h>
-#include <gio/gunixoutputstream.h>
 #include <glib-unix.h>
 #include <linux/input.h>
 #include <stdlib.h>
@@ -32,24 +31,23 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "backends/meta-backend-private.h"
+#include "backends/meta-clipboard-session.h"
 #include "backends/meta-dbus-session-watcher.h"
 #include "backends/meta-dbus-session-manager.h"
 #include "backends/meta-eis.h"
 #include "backends/meta-keymap-description-private.h"
 #include "backends/meta-logical-monitor-private.h"
 #include "backends/meta-screen-cast-session.h"
+#include "backends/meta-stream.h"
 #include "backends/meta-remote-access-controller-private.h"
 #include "cogl/cogl.h"
 #include "core/display-private.h"
 #include "core/meta-sealed-fd.h"
-#include "core/meta-selection-private.h"
-#include "core/meta-selection-source-remote.h"
+#include "meta/meta-backend.h"
 
 #include "meta-dbus-remote-desktop.h"
 
 #define META_REMOTE_DESKTOP_SESSION_DBUS_PATH "/org/gnome/Mutter/RemoteDesktop/Session"
-
-#define TRANSFER_REQUEST_CLEANUP_TIMEOUT_MS (s2ms (15))
 
 typedef enum _MetaRemoteDesktopKeymapFormat
 {
@@ -81,13 +79,6 @@ typedef enum _MetaRemoteDesktopNotifyAxisFlags
   META_REMOTE_DESKTOP_NOTIFY_AXIS_FLAGS_SOURCE_CONTINUOUS = 1 << 3,
 } MetaRemoteDesktopNotifyAxisFlags;
 
-typedef struct _SelectionReadData
-{
-  MetaRemoteDesktopSession *session;
-  GOutputStream *stream;
-  GCancellable *cancellable;
-} SelectionReadData;
-
 struct _MetaRemoteDesktopSession
 {
   MetaDBusRemoteDesktopSessionSkeleton parent;
@@ -111,17 +102,8 @@ struct _MetaRemoteDesktopSession
 
   MetaRemoteDesktopSessionHandle *handle;
 
-  gboolean is_clipboard_enabled;
-  gulong owner_changed_handler_id;
-  SelectionReadData *read_data;
-  unsigned int transfer_serial;
-  MetaSelectionSourceRemote *current_source;
-  GHashTable *transfer_requests;
-  guint transfer_request_timeout_id;
+  MetaClipboardSession *clipboard;
 
-  GHashTable *mapping_ids;
-
-  gulong monitors_changed_handler_id;
   gulong keymap_changed_handler_id;
   gulong keymap_layout_group_changed_handler_id;
   gulong keymap_state_changed_handler_id;
@@ -161,133 +143,8 @@ G_DEFINE_TYPE (MetaRemoteDesktopSessionHandle,
                meta_remote_desktop_session_handle,
                META_TYPE_REMOTE_ACCESS_HANDLE)
 
-struct _MetaLogicalMonitorViewport
-{
-  GObject parent;
-
-  MetaLogicalMonitor *logical_monitor;
-};
-
-#define META_TYPE_LOGICAL_MONITOR_VIEWPORT (meta_logical_monitor_viewport_get_type ())
-G_DECLARE_FINAL_TYPE (MetaLogicalMonitorViewport, meta_logical_monitor_viewport,
-                      META, LOGICAL_MONITOR_VIEWPORT,
-                      GObject)
-
-static void meta_eis_viewport_init_iface (MetaEisViewportInterface *iface);
-
-G_DEFINE_FINAL_TYPE_WITH_CODE (MetaLogicalMonitorViewport,
-                               meta_logical_monitor_viewport,
-                               G_TYPE_OBJECT,
-                               G_IMPLEMENT_INTERFACE (META_TYPE_EIS_VIEWPORT,
-                                                      meta_eis_viewport_init_iface))
-
 static MetaRemoteDesktopSessionHandle *
 meta_remote_desktop_session_handle_new (MetaRemoteDesktopSession *session);
-
-static gboolean
-meta_logical_monitor_viewport_is_standalone (MetaEisViewport *viewport)
-{
-  return FALSE;
-}
-
-static const char *
-meta_logical_monitor_viewport_get_mapping_id (MetaEisViewport *viewport)
-{
-  return NULL;
-}
-
-static gboolean
-meta_logical_monitor_viewport_get_position (MetaEisViewport *viewport,
-                                            int             *out_x,
-                                            int             *out_y)
-{
-  MetaLogicalMonitorViewport *logical_monitor_viewport =
-    META_LOGICAL_MONITOR_VIEWPORT (viewport);
-  MtkRectangle layout;
-
-  layout = meta_logical_monitor_get_layout (logical_monitor_viewport->logical_monitor);
-  *out_x = layout.x;
-  *out_y = layout.y;
-  return TRUE;
-}
-
-static void
-meta_logical_monitor_viewport_get_size (MetaEisViewport *viewport,
-                                        int             *out_width,
-                                        int             *out_height)
-{
-  MetaLogicalMonitorViewport *logical_monitor_viewport =
-    META_LOGICAL_MONITOR_VIEWPORT (viewport);
-  MtkRectangle layout;
-
-  layout = meta_logical_monitor_get_layout (logical_monitor_viewport->logical_monitor);
-  *out_width = layout.width;
-  *out_height = layout.height;
-}
-
-static double
-meta_logical_monitor_viewport_get_physical_scale (MetaEisViewport *viewport)
-{
-  MetaLogicalMonitorViewport *logical_monitor_viewport =
-    META_LOGICAL_MONITOR_VIEWPORT (viewport);
-
-  return meta_logical_monitor_get_scale (logical_monitor_viewport->logical_monitor);
-}
-
-static gboolean
-meta_logical_monitor_viewport_transform_coordinate (MetaEisViewport *viewport,
-                                                    double           x,
-                                                    double           y,
-                                                    double          *out_x,
-                                                    double          *out_y)
-{
-  *out_x = x;
-  *out_y = y;
-  return TRUE;
-}
-
-static void
-meta_eis_viewport_init_iface (MetaEisViewportInterface *eis_viewport_iface)
-{
-  eis_viewport_iface->is_standalone = meta_logical_monitor_viewport_is_standalone;
-  eis_viewport_iface->get_mapping_id = meta_logical_monitor_viewport_get_mapping_id;
-  eis_viewport_iface->get_position = meta_logical_monitor_viewport_get_position;
-  eis_viewport_iface->get_size = meta_logical_monitor_viewport_get_size;
-  eis_viewport_iface->get_physical_scale = meta_logical_monitor_viewport_get_physical_scale;
-  eis_viewport_iface->transform_coordinate = meta_logical_monitor_viewport_transform_coordinate;
-}
-
-static void
-meta_logical_monitor_viewport_class_init (MetaLogicalMonitorViewportClass *klass)
-{
-}
-
-static void
-meta_logical_monitor_viewport_init (MetaLogicalMonitorViewport *logical_monitor_viewport)
-{
-}
-
-static MetaLogicalMonitorViewport *
-meta_logical_monitor_viewport_new (MetaLogicalMonitor *logical_monitor)
-{
-  MetaLogicalMonitorViewport *logical_monitor_viewport;
-
-  logical_monitor_viewport = g_object_new (META_TYPE_LOGICAL_MONITOR_VIEWPORT,
-                                           NULL);
-  logical_monitor_viewport->logical_monitor = logical_monitor;
-
-  return logical_monitor_viewport;
-}
-
-static MetaDisplay *
-display_from_session (MetaRemoteDesktopSession *session)
-{
-  MetaBackend *backend =
-    meta_dbus_session_manager_get_backend (session->session_manager);
-  MetaContext *context = meta_backend_get_context (backend);
-
-  return meta_context_get_display (context);
-}
 
 #ifndef G_DISABLE_ASSERT
 static gboolean
@@ -347,7 +204,7 @@ ensure_virtual_device (MetaRemoteDesktopSession *session,
 }
 
 static void
-on_stream_is_configured (MetaScreenCastStream     *stream,
+on_stream_is_configured (MetaStream               *stream,
                          GParamSpec               *pspec,
                          MetaRemoteDesktopSession *session)
 {
@@ -355,17 +212,19 @@ on_stream_is_configured (MetaScreenCastStream     *stream,
                                         on_stream_is_configured,
                                         session);
 
-  g_return_if_fail (meta_screen_cast_stream_is_configured (stream));
+  g_return_if_fail (meta_stream_is_configured (stream));
 
   meta_eis_add_viewport (session->eis, META_EIS_VIEWPORT (stream));
 }
 
 static void
 on_stream_added (MetaScreenCastSession    *screen_cast_session,
-                 MetaScreenCastStream     *stream,
+                 MetaScreenCastStream     *screen_cast_stream,
                  MetaRemoteDesktopSession *session)
 {
-  if (meta_screen_cast_stream_is_configured (stream))
+  MetaStream *stream = meta_screen_cast_stream_get_stream (screen_cast_stream);
+
+  if (meta_stream_is_configured (stream))
     {
       meta_eis_add_viewport (session->eis, META_EIS_VIEWPORT (stream));
     }
@@ -378,47 +237,15 @@ on_stream_added (MetaScreenCastSession    *screen_cast_session,
 
 static void
 on_stream_removed (MetaScreenCastSession    *screen_cast_session,
-                   MetaScreenCastStream     *stream,
+                   MetaScreenCastStream     *screen_cast_stream,
                    MetaRemoteDesktopSession *session)
 {
+  MetaStream *stream = meta_screen_cast_stream_get_stream (screen_cast_stream);
+
   if (g_signal_handlers_disconnect_by_func (stream,
                                             on_stream_is_configured,
                                             session) == 0)
     meta_eis_remove_viewport (session->eis, META_EIS_VIEWPORT (stream));
-}
-
-static void
-add_logical_monitor_viewports (MetaRemoteDesktopSession *session)
-{
-  MetaBackend *backend =
-    meta_dbus_session_manager_get_backend (session->session_manager);
-  MetaMonitorManager *monitor_manager =
-    meta_backend_get_monitor_manager (backend);
-  GList *logical_monitors;
-  GList *l;
-  GList *viewports = NULL;
-
-  logical_monitors =
-    meta_monitor_manager_get_logical_monitors (monitor_manager);
-  for (l = logical_monitors; l; l = l->next)
-    {
-      MetaLogicalMonitor *logical_monitor = l->data;
-      MetaLogicalMonitorViewport *logical_monitor_viewport;
-
-      logical_monitor_viewport =
-        meta_logical_monitor_viewport_new (logical_monitor);
-      viewports = g_list_append (viewports, logical_monitor_viewport);
-    }
-
-  meta_eis_remove_all_viewports (session->eis);
-  meta_eis_take_viewports (session->eis, viewports);
-}
-
-static void
-on_monitors_changed (MetaMonitorManager       *monitor_manager,
-                     MetaRemoteDesktopSession *session)
-{
-  add_logical_monitor_viewports (session);
 }
 
 static void
@@ -433,9 +260,12 @@ initialize_viewports (MetaRemoteDesktopSession *session)
         meta_screen_cast_session_peek_streams (session->screen_cast_session);
       for (l = streams; l; l = l->next)
         {
-          MetaScreenCastStream *stream = META_SCREEN_CAST_STREAM (l->data);
+          MetaScreenCastStream *screen_cast_stream =
+            META_SCREEN_CAST_STREAM (l->data);
+          MetaStream *stream =
+            meta_screen_cast_stream_get_stream (screen_cast_stream);
 
-          if (meta_screen_cast_stream_is_configured (stream))
+          if (meta_stream_is_configured (stream))
             {
               meta_eis_add_viewport (session->eis, META_EIS_VIEWPORT (stream));
             }
@@ -457,15 +287,7 @@ initialize_viewports (MetaRemoteDesktopSession *session)
     }
   else
     {
-      MetaBackend *backend =
-        meta_dbus_session_manager_get_backend (session->session_manager);
-      MetaMonitorManager *monitor_manager =
-        meta_backend_get_monitor_manager (backend);
-
-      add_logical_monitor_viewports (session);
-      session->monitors_changed_handler_id =
-        g_signal_connect (monitor_manager, "monitors-changed",
-                          G_CALLBACK (on_monitors_changed), session);
+      meta_eis_enable_monitor_viewports (session->eis);
     }
 }
 
@@ -499,8 +321,6 @@ meta_remote_desktop_session_close (MetaDbusSession *dbus_session)
     META_DBUS_REMOTE_DESKTOP_SESSION (session);
   MetaBackend *backend =
     meta_dbus_session_manager_get_backend (session->session_manager);
-  MetaMonitorManager *monitor_manager =
-    meta_backend_get_monitor_manager (backend);
   ClutterSeat *seat = meta_backend_get_default_seat (backend);
   ClutterKeymap *keymap = clutter_seat_get_keymap (seat);
 
@@ -517,8 +337,6 @@ meta_remote_desktop_session_close (MetaDbusSession *dbus_session)
       session->screen_cast_session = NULL;
     }
 
-  g_clear_signal_handler (&session->monitors_changed_handler_id,
-                          monitor_manager);
   g_clear_signal_handler (&session->keymap_changed_handler_id,
                           backend);
   g_clear_signal_handler (&session->keymap_layout_group_changed_handler_id,
@@ -589,32 +407,6 @@ meta_remote_desktop_session_register_screen_cast (MetaRemoteDesktopSession  *ses
   return TRUE;
 }
 
-const char *
-meta_remote_desktop_session_acquire_mapping_id (MetaRemoteDesktopSession *session)
-{
-  while (TRUE)
-    {
-      char *mapping_id;
-
-      mapping_id = g_uuid_string_random ();
-      if (g_hash_table_contains (session->mapping_ids, mapping_id))
-        {
-          g_free (mapping_id);
-          continue;
-        }
-
-      g_hash_table_add (session->mapping_ids, mapping_id);
-      return mapping_id;
-    }
-}
-
-void
-meta_remote_desktop_session_release_mapping_id (MetaRemoteDesktopSession *session,
-                                                const char               *mapping_id)
-{
-  g_hash_table_remove (session->mapping_ids, mapping_id);
-}
-
 static gboolean
 check_permission (MetaRemoteDesktopSession *session,
                   GDBusMethodInvocation    *invocation)
@@ -651,14 +443,14 @@ handle_start (MetaDBusRemoteDesktopSession *skeleton,
               GDBusMethodInvocation        *invocation)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
 
   if (session->started)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Already started");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (!check_permission (session, invocation))
@@ -666,7 +458,7 @@ handle_start (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_ACCESS_DENIED,
                                              "Permission denied");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (!meta_remote_desktop_session_start (session, &error))
@@ -675,16 +467,15 @@ handle_start (MetaDBusRemoteDesktopSession *skeleton,
                                              G_DBUS_ERROR_FAILED,
                                              "Failed to start remote desktop: %s",
                                              error->message);
-      g_error_free (error);
 
       meta_dbus_session_close (META_DBUS_SESSION (session));
 
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   meta_dbus_remote_desktop_session_complete_start (skeleton, invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -698,7 +489,7 @@ handle_stop (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Session not started");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (!check_permission (session, invocation))
@@ -706,14 +497,14 @@ handle_stop (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_ACCESS_DENIED,
                                              "Permission denied");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   meta_dbus_session_close (META_DBUS_SESSION (session));
 
   meta_dbus_remote_desktop_session_complete_stop (skeleton, invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -726,7 +517,7 @@ handle_notify_keyboard_keycode (MetaDBusRemoteDesktopSession *skeleton,
   ClutterKeyState state;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (pressed)
     {
@@ -740,7 +531,7 @@ handle_notify_keyboard_keycode (MetaDBusRemoteDesktopSession *skeleton,
           g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                                  G_DBUS_ERROR_FAILED,
                                                  "Invalid key event");
-          return TRUE;
+          return G_DBUS_METHOD_INVOCATION_HANDLED;
         }
 
       state = CLUTTER_KEY_STATE_RELEASED;
@@ -753,7 +544,7 @@ handle_notify_keyboard_keycode (MetaDBusRemoteDesktopSession *skeleton,
 
   meta_dbus_remote_desktop_session_complete_notify_keyboard_keycode (skeleton,
                                                                      invocation);
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -766,7 +557,7 @@ handle_notify_keyboard_keysym (MetaDBusRemoteDesktopSession *skeleton,
   ClutterKeyState state;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (pressed)
     {
@@ -780,7 +571,7 @@ handle_notify_keyboard_keysym (MetaDBusRemoteDesktopSession *skeleton,
           g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                                  G_DBUS_ERROR_FAILED,
                                                  "Invalid key event");
-          return TRUE;
+          return G_DBUS_METHOD_INVOCATION_HANDLED;
         }
 
       state = CLUTTER_KEY_STATE_RELEASED;
@@ -793,7 +584,7 @@ handle_notify_keyboard_keysym (MetaDBusRemoteDesktopSession *skeleton,
 
   meta_dbus_remote_desktop_session_complete_notify_keyboard_keysym (skeleton,
                                                                     invocation);
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -807,7 +598,7 @@ handle_notify_pointer_button (MetaDBusRemoteDesktopSession *skeleton,
   ClutterButtonState state;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   button = meta_evdev_button_to_clutter (button_code);
 
@@ -823,7 +614,7 @@ handle_notify_pointer_button (MetaDBusRemoteDesktopSession *skeleton,
           g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                                  G_DBUS_ERROR_FAILED,
                                                  "Invalid button event");
-          return TRUE;
+          return G_DBUS_METHOD_INVOCATION_HANDLED;
         }
 
       state = CLUTTER_BUTTON_STATE_RELEASED;
@@ -837,7 +628,7 @@ handle_notify_pointer_button (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_pointer_button (skeleton,
                                                                    invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -879,14 +670,14 @@ handle_notify_pointer_axis (MetaDBusRemoteDesktopSession *skeleton,
   ClutterScrollSource scroll_source;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (!clutter_scroll_source_from_axis_flags (flags, &scroll_source))
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Invalid scroll source");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (flags & META_REMOTE_DESKTOP_NOTIFY_AXIS_FLAGS_FINISH)
@@ -906,7 +697,7 @@ handle_notify_pointer_axis (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_pointer_axis (skeleton,
                                                                  invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static ClutterScrollDirection
@@ -937,14 +728,14 @@ handle_notify_pointer_axis_discrete (MetaDBusRemoteDesktopSession *skeleton,
   int step_count;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (axis > 1)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Invalid axis value");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (steps == 0)
@@ -952,7 +743,7 @@ handle_notify_pointer_axis_discrete (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Invalid axis steps value");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   ensure_virtual_device (session, CLUTTER_POINTER_DEVICE);
@@ -973,7 +764,7 @@ handle_notify_pointer_axis_discrete (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_pointer_axis_discrete (skeleton,
                                                                           invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -985,7 +776,7 @@ handle_notify_pointer_motion_relative (MetaDBusRemoteDesktopSession *skeleton,
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   ensure_virtual_device (session, CLUTTER_POINTER_DEVICE);
 
@@ -996,7 +787,7 @@ handle_notify_pointer_motion_relative (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_pointer_motion_relative (skeleton,
                                                                             invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1007,34 +798,36 @@ handle_notify_pointer_motion_absolute (MetaDBusRemoteDesktopSession *skeleton,
                                        double                        y)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  MetaScreenCastStream *stream;
+  MetaScreenCastStream *screen_cast_stream;
+  MetaStream *stream;
   double abs_x, abs_y;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
-
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (!session->screen_cast_session)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "No screen cast active");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  stream = meta_screen_cast_session_get_stream (session->screen_cast_session,
-                                                stream_path);
-  if (!stream)
+  screen_cast_stream =
+    meta_screen_cast_session_get_stream (session->screen_cast_session,
+                                         stream_path);
+  if (!screen_cast_stream)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Unknown stream");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   ensure_virtual_device (session, CLUTTER_POINTER_DEVICE);
 
-  if (meta_screen_cast_stream_transform_position (stream, x, y, &abs_x, &abs_y))
+  stream = meta_screen_cast_stream_get_stream (screen_cast_stream);
+  if (meta_stream_transform_position (stream, x, y, &abs_x, &abs_y))
     {
       clutter_virtual_input_device_notify_absolute_motion (session->virtual_pointer,
                                                            CLUTTER_CURRENT_TIME,
@@ -1049,7 +842,7 @@ handle_notify_pointer_motion_absolute (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_pointer_motion_absolute (skeleton,
                                                                             invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1061,18 +854,19 @@ handle_notify_touch_down (MetaDBusRemoteDesktopSession *skeleton,
                           double                        y)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  MetaScreenCastStream *stream;
+  MetaScreenCastStream *screen_cast_stream;
+  MetaStream *stream;
   double abs_x, abs_y;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (slot > CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Touch slot out of range");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (!session->screen_cast_session)
@@ -1080,22 +874,24 @@ handle_notify_touch_down (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "No screen cast active");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  stream = meta_screen_cast_session_get_stream (session->screen_cast_session,
-                                                stream_path);
-  if (!stream)
+  screen_cast_stream =
+    meta_screen_cast_session_get_stream (session->screen_cast_session,
+                                         stream_path);
+  if (!screen_cast_stream)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Unknown stream");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   ensure_virtual_device (session, CLUTTER_TOUCHSCREEN_DEVICE);
 
-  if (meta_screen_cast_stream_transform_position (stream, x, y, &abs_x, &abs_y))
+  stream = meta_screen_cast_stream_get_stream (screen_cast_stream);
+  if (meta_stream_transform_position (stream, x, y, &abs_x, &abs_y))
     {
       clutter_virtual_input_device_notify_touch_down (session->virtual_touchscreen,
                                                       CLUTTER_CURRENT_TIME,
@@ -1111,7 +907,7 @@ handle_notify_touch_down (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_touch_down (skeleton,
                                                                invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1123,19 +919,19 @@ handle_notify_touch_motion (MetaDBusRemoteDesktopSession *skeleton,
                             double                        y)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  MetaScreenCastStream *stream;
+  MetaScreenCastStream *screen_cast_stream;
+  MetaStream *stream;
   double abs_x, abs_y;
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
-
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (slot > CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Touch slot out of range");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (!session->screen_cast_session)
@@ -1143,17 +939,18 @@ handle_notify_touch_motion (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "No screen cast active");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  stream = meta_screen_cast_session_get_stream (session->screen_cast_session,
-                                                stream_path);
-  if (!stream)
+  screen_cast_stream =
+    meta_screen_cast_session_get_stream (session->screen_cast_session,
+                                         stream_path);
+  if (!screen_cast_stream)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Unknown stream");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (!session->virtual_touchscreen)
@@ -1161,10 +958,11 @@ handle_notify_touch_motion (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Invalid touch point");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (meta_screen_cast_stream_transform_position (stream, x, y, &abs_x, &abs_y))
+  stream = meta_screen_cast_stream_get_stream (screen_cast_stream);
+  if (meta_stream_transform_position (stream, x, y, &abs_x, &abs_y))
     {
       clutter_virtual_input_device_notify_touch_motion (session->virtual_touchscreen,
                                                         CLUTTER_CURRENT_TIME,
@@ -1180,7 +978,7 @@ handle_notify_touch_motion (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_touch_motion (skeleton,
                                                                  invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1191,14 +989,14 @@ handle_notify_touch_up (MetaDBusRemoteDesktopSession *skeleton,
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
 
   if (!meta_remote_desktop_session_check_can_notify (session, invocation))
-    return TRUE;
+    return G_DBUS_METHOD_INVOCATION_HANDLED;
 
   if (slot > CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Touch slot out of range");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   if (!session->virtual_touchscreen)
@@ -1206,7 +1004,7 @@ handle_notify_touch_up (MetaDBusRemoteDesktopSession *skeleton,
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Invalid touch point");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   clutter_virtual_input_device_notify_touch_up (session->virtual_touchscreen,
@@ -1216,137 +1014,76 @@ handle_notify_touch_up (MetaDBusRemoteDesktopSession *skeleton,
   meta_dbus_remote_desktop_session_complete_notify_touch_up (skeleton,
                                                              invocation);
 
-  return TRUE;
-}
-
-static MetaSelectionSourceRemote *
-create_remote_desktop_source (MetaRemoteDesktopSession  *session,
-                              GVariant                  *mime_types_variant,
-                              GError                   **error)
-{
-  GVariantIter iter;
-  char *mime_type;
-  GList *mime_types = NULL;
-
-  g_variant_iter_init (&iter, mime_types_variant);
-  if (g_variant_iter_n_children (&iter) == 0)
-    {
-      g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                   "No mime types in mime types list");
-      return NULL;
-    }
-
-  while (g_variant_iter_next (&iter, "s", &mime_type))
-    mime_types = g_list_prepend (mime_types, mime_type);
-
-  mime_types = g_list_reverse (mime_types);
-
-  return meta_selection_source_remote_new (session, mime_types);
-}
-
-static const char *
-mime_types_to_string (char **formats,
-                      char  *buf,
-                      int    buf_len)
-{
-  g_autofree char *mime_types_string = NULL;
-  int len;
-
-  if (!formats)
-    return "N\\A";
-
-  mime_types_string = g_strjoinv (",", formats);
-  len = strlen (mime_types_string);
-  strncpy (buf, mime_types_string, buf_len - 1);
-  if (len >= buf_len - 1)
-    buf[buf_len - 2] = '*';
-  buf[buf_len - 1] = '\0';
-
-  return buf;
-}
-
-static gboolean
-is_own_source (MetaRemoteDesktopSession *session,
-               MetaSelectionSource      *source)
-{
-  return source && source == META_SELECTION_SOURCE (session->current_source);
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static GVariant *
-generate_owner_changed_variant (char     **mime_types_array,
-                                gboolean   is_own_source)
+pack_mime_types (GVariant *options)
 {
-  GVariantBuilder builder;
+  GVariantBuilder options_builder;
+  GVariantIter iter;
+  const char *key;
+  GVariant *value;
 
-  g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{sv}"));
-  if (mime_types_array)
+  g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+
+  g_variant_iter_init (&iter, options);
+  while (g_variant_iter_next (&iter, "{&sv}", &key, &value))
     {
-      g_variant_builder_add (&builder, "{sv}", "mime-types",
-                             g_variant_new ("(^as)", mime_types_array));
-      g_variant_builder_add (&builder, "{sv}", "session-is-owner",
-                             g_variant_new_boolean (is_own_source));
+      if (g_strcmp0 (key, "mime-types") == 0)
+        {
+          g_variant_builder_add (&options_builder, "{sv}", key,
+                                 g_variant_new_tuple (&value, 1));
+        }
+      else
+        {
+          g_variant_builder_add (&options_builder, "{sv}", key, value);
+        }
+      g_clear_pointer (&value, g_variant_unref);
     }
 
-  return g_variant_builder_end (&builder);
+  return g_variant_builder_end (&options_builder);
 }
 
 static void
-emit_owner_changed (MetaRemoteDesktopSession *session,
-                    MetaSelectionSource      *owner)
+on_clipboard_owner_changed (MetaClipboardSession     *clipboard_session,
+                            GVariant                 *options_variant,
+                            MetaRemoteDesktopSession *session)
 {
-  char log_buf[255];
-  g_auto (GStrv) mime_types_array = NULL;
-  GVariant *options_variant;
   const char *object_path;
+  GVariant *options;
 
-  if (owner)
-    {
-      g_autoptr (GList) mime_types = NULL;
-      GList *l;
-      int i;
-
-      mime_types = meta_selection_source_get_mimetypes (owner);
-      mime_types_array = g_new0 (char *, g_list_length (mime_types) + 1);
-      for (l = mime_types, i = 0; l; l = l->next, i++)
-        mime_types_array[i] = g_steal_pointer (&l->data);
-    }
-
-  meta_topic (META_DEBUG_REMOTE_DESKTOP,
-              "Clipboard owner changed, owner: %p (%s, is own? %s), mime types: [%s], "
-              "notifying %s",
-              owner,
-              owner ? g_type_name_from_instance ((GTypeInstance *) owner)
-                    : "NULL",
-              is_own_source (session, owner) ? "yes" : "no",
-              mime_types_to_string (mime_types_array, log_buf,
-                                    G_N_ELEMENTS (log_buf)),
-              session->peer_name);
-
-  options_variant =
-    generate_owner_changed_variant (mime_types_array,
-                                    is_own_source (session, owner));
+  options = pack_mime_types (options_variant);
 
   object_path = g_dbus_interface_skeleton_get_object_path (
     G_DBUS_INTERFACE_SKELETON (session));
   g_dbus_connection_emit_signal (session->connection,
-                                 NULL,
+                                 session->peer_name,
                                  object_path,
                                  "org.gnome.Mutter.RemoteDesktop.Session",
                                  "SelectionOwnerChanged",
-                                 g_variant_new ("(@a{sv})", options_variant),
+                                 g_variant_new ("(@a{sv})", options),
                                  NULL);
 }
 
 static void
-on_selection_owner_changed (MetaSelection            *selection,
-                            MetaSelectionType         selection_type,
-                            MetaSelectionSource      *owner,
-                            MetaRemoteDesktopSession *session)
+on_clipboard_transfer (MetaClipboardSession     *clipboard_session,
+                       const char               *mime_type,
+                       unsigned int              transfer_serial,
+                       MetaRemoteDesktopSession *session)
 {
-  if (selection_type != META_SELECTION_CLIPBOARD)
-    return;
+  const char *object_path;
 
-  emit_owner_changed (session, owner);
+  object_path = g_dbus_interface_skeleton_get_object_path (
+    G_DBUS_INTERFACE_SKELETON (session));
+  g_dbus_connection_emit_signal (session->connection,
+                                 session->peer_name,
+                                 object_path,
+                                 "org.gnome.Mutter.RemoteDesktop.Session",
+                                 "SelectionTransfer",
+                                 g_variant_new ("(su)",
+                                                mime_type, transfer_serial),
+                                 NULL);
 }
 
 static gboolean
@@ -1355,142 +1092,18 @@ handle_enable_clipboard (MetaDBusRemoteDesktopSession *skeleton,
                          GVariant                     *arg_options)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  GVariant *mime_types_variant;
   g_autoptr (GError) error = NULL;
-  MetaDisplay *display = display_from_session (session);
-  MetaSelection *selection = meta_display_get_selection (display);
-  g_autoptr (MetaSelectionSourceRemote) source_remote = NULL;
 
-  meta_topic (META_DEBUG_REMOTE_DESKTOP,
-              "Enable clipboard for %s",
-              g_dbus_method_invocation_get_sender (invocation));
-
-  if (session->is_clipboard_enabled)
+  if (!meta_clipboard_session_enable (session->clipboard, arg_options, &error))
     {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Already enabled");
-      return TRUE;
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
-
-  mime_types_variant = g_variant_lookup_value (arg_options,
-                                               "mime-types",
-                                               G_VARIANT_TYPE_STRING_ARRAY);
-  if (mime_types_variant)
-    {
-      source_remote = create_remote_desktop_source (session,
-                                                    mime_types_variant,
-                                                    &error);
-      if (!source_remote)
-        {
-          g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                                 G_DBUS_ERROR_FAILED,
-                                                 "Invalid mime type list: %s",
-                                                 error->message);
-          return TRUE;
-        }
-    }
-
-  if (source_remote)
-    {
-      meta_topic (META_DEBUG_REMOTE_DESKTOP,
-                  "Setting remote desktop clipboard source: %p from %s",
-                  source_remote, session->peer_name);
-
-      g_set_object (&session->current_source, source_remote);
-      meta_selection_set_owner (selection,
-                                META_SELECTION_CLIPBOARD,
-                                META_SELECTION_SOURCE (source_remote));
-    }
-  else
-    {
-      MetaSelectionSource *owner;
-
-      owner = meta_selection_get_current_owner (selection,
-                                                META_SELECTION_CLIPBOARD);
-
-      if (owner)
-        emit_owner_changed (session, owner);
-    }
-
-  session->is_clipboard_enabled = TRUE;
-  session->owner_changed_handler_id =
-    g_signal_connect (selection, "owner-changed",
-                      G_CALLBACK (on_selection_owner_changed),
-                      session);
 
   meta_dbus_remote_desktop_session_complete_enable_clipboard (skeleton,
                                                               invocation);
 
-  return TRUE;
-}
-
-static gboolean
-cancel_transfer_request (gpointer key,
-                         gpointer value,
-                         gpointer user_data)
-{
-  GTask *task = G_TASK (value);
-  MetaRemoteDesktopSession *session = user_data;
-
-  meta_selection_source_remote_cancel_transfer (session->current_source,
-                                                task);
-
-  return TRUE;
-}
-
-static void
-meta_remote_desktop_session_cancel_transfer_requests (MetaRemoteDesktopSession *session)
-{
-  g_return_if_fail (session->current_source);
-
-  g_hash_table_foreach_remove (session->transfer_requests,
-                               cancel_transfer_request,
-                               session);
-}
-
-static void
-transfer_request_cleanup_timeout (gpointer user_data)
-{
-  MetaRemoteDesktopSession *session = user_data;
-
-  meta_topic (META_DEBUG_REMOTE_DESKTOP,
-              "Cancel unanswered SelectionTransfer requests for %s, "
-              "waited for %.02f seconds already",
-              session->peer_name,
-              TRANSFER_REQUEST_CLEANUP_TIMEOUT_MS / 1000.0);
-
-  meta_remote_desktop_session_cancel_transfer_requests (session);
-
-  session->transfer_request_timeout_id = 0;
-}
-
-static void
-reset_current_selection_source (MetaRemoteDesktopSession *session)
-{
-  MetaDisplay *display = display_from_session (session);
-  MetaSelection *selection = meta_display_get_selection (display);
-
-  if (!session->current_source)
-    return;
-
-  meta_selection_unset_owner (selection,
-                              META_SELECTION_CLIPBOARD,
-                              META_SELECTION_SOURCE (session->current_source));
-  meta_remote_desktop_session_cancel_transfer_requests (session);
-  g_clear_handle_id (&session->transfer_request_timeout_id, g_source_remove);
-  g_clear_object (&session->current_source);
-}
-
-static void
-cancel_selection_read (MetaRemoteDesktopSession *session)
-{
-  if (!session->read_data)
-    return;
-
-  g_cancellable_cancel (session->read_data->cancellable);
-  session->read_data->session = NULL;
-  session->read_data = NULL;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1498,29 +1111,18 @@ handle_disable_clipboard (MetaDBusRemoteDesktopSession *skeleton,
                           GDBusMethodInvocation        *invocation)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  MetaDisplay *display = display_from_session (session);
-  MetaSelection *selection = meta_display_get_selection (display);
+  g_autoptr (GError) error = NULL;
 
-  meta_topic (META_DEBUG_REMOTE_DESKTOP,
-              "Disable clipboard for %s",
-              g_dbus_method_invocation_get_sender (invocation));
-
-  if (!session->is_clipboard_enabled)
+  if (!meta_clipboard_session_disable (session->clipboard, &error))
     {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Was not enabled");
-      return TRUE;
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
-
-  g_clear_signal_handler (&session->owner_changed_handler_id, selection);
-  reset_current_selection_source (session);
-  cancel_selection_read (session);
 
   meta_dbus_remote_desktop_session_complete_disable_clipboard (skeleton,
                                                                invocation);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1532,107 +1134,24 @@ handle_set_selection (MetaDBusRemoteDesktopSession *skeleton,
   g_autoptr (GVariant) mime_types_variant = NULL;
   g_autoptr (GError) error = NULL;
 
-  if (!session->is_clipboard_enabled)
+  if (!session->clipboard)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Clipboard not enabled");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (session->current_source)
+  if (!meta_clipboard_session_set_selection (session->clipboard, arg_options, &error))
     {
-      meta_remote_desktop_session_cancel_transfer_requests (session);
-      g_clear_handle_id (&session->transfer_request_timeout_id,
-                         g_source_remove);
-    }
-
-  mime_types_variant = g_variant_lookup_value (arg_options,
-                                               "mime-types",
-                                               G_VARIANT_TYPE_STRING_ARRAY);
-  if (mime_types_variant)
-    {
-      g_autoptr (MetaSelectionSourceRemote) source_remote = NULL;
-      MetaDisplay *display = display_from_session (session);
-
-      source_remote = create_remote_desktop_source (session,
-                                                    mime_types_variant,
-                                                    &error);
-      if (!source_remote)
-        {
-          g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                                 G_DBUS_ERROR_FAILED,
-                                                 "Invalid format list: %s",
-                                                 error->message);
-          return TRUE;
-        }
-
-      meta_topic (META_DEBUG_REMOTE_DESKTOP,
-                  "Set selection for %s to %p",
-                  g_dbus_method_invocation_get_sender (invocation),
-                  source_remote);
-
-      g_set_object (&session->current_source, source_remote);
-      meta_selection_set_owner (meta_display_get_selection (display),
-                                META_SELECTION_CLIPBOARD,
-                                META_SELECTION_SOURCE (source_remote));
-    }
-  else
-    {
-      meta_topic (META_DEBUG_REMOTE_DESKTOP,
-                  "Unset selection for %s",
-                  g_dbus_method_invocation_get_sender (invocation));
-
-      reset_current_selection_source (session);
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   meta_dbus_remote_desktop_session_complete_set_selection (skeleton,
                                                            invocation);
 
-  return TRUE;
-}
-
-static void
-reset_transfer_cleanup_timeout (MetaRemoteDesktopSession *session)
-{
-  g_clear_handle_id (&session->transfer_request_timeout_id, g_source_remove);
-  session->transfer_request_timeout_id =
-    g_timeout_add_once (TRANSFER_REQUEST_CLEANUP_TIMEOUT_MS,
-                        transfer_request_cleanup_timeout,
-                        session);
-}
-
-void
-meta_remote_desktop_session_request_transfer (MetaRemoteDesktopSession *session,
-                                              const char               *mime_type,
-                                              GTask                    *task)
-{
-  const char *object_path;
-
-  session->transfer_serial++;
-
-  meta_topic (META_DEBUG_REMOTE_DESKTOP,
-              "Emit SelectionTransfer ('%s', %u) for %s",
-              mime_type,
-              session->transfer_serial,
-              session->peer_name);
-
-  g_hash_table_insert (session->transfer_requests,
-                       GUINT_TO_POINTER (session->transfer_serial),
-                       task);
-  reset_transfer_cleanup_timeout (session);
-
-  object_path = g_dbus_interface_skeleton_get_object_path (
-    G_DBUS_INTERFACE_SKELETON (session));
-  g_dbus_connection_emit_signal (session->connection,
-                                 NULL,
-                                 object_path,
-                                 "org.gnome.Mutter.RemoteDesktop.Session",
-                                 "SelectionTransfer",
-                                 g_variant_new ("(su)",
-                                                mime_type,
-                                                session->transfer_serial),
-                                 NULL);
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1643,90 +1162,33 @@ handle_selection_write (MetaDBusRemoteDesktopSession *skeleton,
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
   g_autoptr (GError) error = NULL;
-  int pipe_fds[2];
-  g_autofd int pipe_in = -1;
-  g_autofd int pipe_out = -1;
   g_autoptr (GUnixFDList) fd_list = NULL;
-  int fd_idx;
-  GVariant *fd_variant;
-  GTask *task;
+  g_autoptr (GVariant) fd_variant = NULL;
 
-  meta_topic (META_DEBUG_REMOTE_DESKTOP,
-              "Write selection for %s",
-              g_dbus_method_invocation_get_sender (invocation));
-
-  if (!session->is_clipboard_enabled)
+  if (!session->clipboard)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Clipboard not enabled");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (!session->current_source)
+  if (!meta_clipboard_session_selection_write (session->clipboard,
+                                               serial,
+                                               &fd_list,
+                                               &fd_variant,
+                                               &error))
     {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "No current selection owned");
-      return TRUE;
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
-
-  if (!g_hash_table_steal_extended (session->transfer_requests,
-                                    GUINT_TO_POINTER (serial),
-                                    NULL,
-                                    (gpointer *) &task))
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Transfer serial %u doesn't match "
-                                             "any transfer request",
-                                             serial);
-      return TRUE;
-    }
-
-  if (!g_unix_open_pipe (pipe_fds, FD_CLOEXEC, &error))
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Failed open pipe: %s",
-                                             error->message);
-      return TRUE;
-    }
-  pipe_in = pipe_fds[0];
-  pipe_out = pipe_fds[1];
-
-  if (!g_unix_set_fd_nonblocking (pipe_in, TRUE, &error))
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Failed to make pipe non-blocking: %s",
-                                             error->message);
-      return TRUE;
-    }
-
-  fd_list = g_unix_fd_list_new ();
-
-  fd_idx = g_unix_fd_list_append (fd_list, pipe_out, &error);
-  if (fd_idx < 0)
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Failed to append fd to fd list: %s",
-                                             error->message);
-      return TRUE;
-    }
-  fd_variant = g_variant_new_handle (fd_idx);
-
-  meta_selection_source_remote_complete_transfer (session->current_source,
-                                                  g_steal_fd (&pipe_in),
-                                                  task);
 
   meta_dbus_remote_desktop_session_complete_selection_write (skeleton,
                                                              invocation,
                                                              fd_list,
                                                              fd_variant);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1741,89 +1203,18 @@ handle_selection_write_done (MetaDBusRemoteDesktopSession *skeleton,
               "Write selection done for %s",
               g_dbus_method_invocation_get_sender (invocation));
 
-  if (!session->is_clipboard_enabled)
+  if (!session->clipboard)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Clipboard not enabled");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   meta_dbus_remote_desktop_session_complete_selection_write_done (skeleton,
                                                                   invocation);
 
-  return TRUE;
-}
-
-static gboolean
-is_pipe_broken (int fd)
-{
-  GPollFD poll_fd = {0};
-  int poll_ret;
-  int errsv;
-
-  poll_fd.fd = fd;
-  poll_fd.events = G_IO_OUT;
-
-  do
-    {
-      poll_ret = g_poll (&poll_fd, 1, 0);
-      errsv = errno;
-    }
-  while (poll_ret == -1 && errsv == EINTR);
-
-  if (poll_ret < 0)
-    return FALSE;
-
-  return !!(poll_fd.revents & G_IO_ERR);
-}
-
-static gboolean
-has_pending_read_operation (SelectionReadData *read_data)
-{
-  int fd;
-
-  if (!read_data)
-    return FALSE;
-
-  fd = g_unix_output_stream_get_fd (G_UNIX_OUTPUT_STREAM (read_data->stream));
-  if (is_pipe_broken (fd))
-    {
-      cancel_selection_read (read_data->session);
-      return FALSE;
-    }
-
-  return TRUE;
-}
-
-static void
-transfer_cb (MetaSelection     *selection,
-             GAsyncResult      *res,
-             SelectionReadData *read_data)
-{
-  g_autoptr (GError) error = NULL;
-
-  if (!meta_selection_transfer_finish (selection, res, &error))
-    {
-      g_warning ("Could not fetch selection data "
-                 "for remote desktop session: %s",
-                 error->message);
-    }
-
-  if (read_data->session)
-    {
-      meta_topic (META_DEBUG_REMOTE_DESKTOP, "Finished selection transfer for %s",
-                  read_data->session->peer_name);
-    }
-
-  g_output_stream_close (read_data->stream, NULL, NULL);
-  g_clear_object (&read_data->stream);
-  g_clear_object (&read_data->cancellable);
-
-  if (read_data->session)
-    read_data->session->read_data = NULL;
-
-  g_free (read_data);
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static gboolean
@@ -1833,108 +1224,34 @@ handle_selection_read (MetaDBusRemoteDesktopSession *skeleton,
                        const char                   *mime_type)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  MetaDisplay *display = display_from_session (session);
-  MetaSelection *selection = meta_display_get_selection (display);
-  MetaSelectionSource *source;
   g_autoptr (GError) error = NULL;
-  int pipe_fds[2];
-  g_autofd int pipe_in = -1;
-  g_autofd int pipe_out = -1;
   g_autoptr (GUnixFDList) fd_list = NULL;
-  int fd_idx;
-  GVariant *fd_variant;
-  SelectionReadData *read_data;
+  g_autoptr (GVariant) fd_variant = NULL;
 
-  meta_topic (META_DEBUG_REMOTE_DESKTOP,
-              "Read selection for %s",
-              g_dbus_method_invocation_get_sender (invocation));
-
-  if (!session->is_clipboard_enabled)
+  if (!session->clipboard)
     {
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_FAILED,
                                              "Clipboard not enabled");
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  source = meta_selection_get_current_owner (selection,
-                                             META_SELECTION_CLIPBOARD);
-  if (!source)
+  if (!meta_clipboard_session_selection_read (session->clipboard,
+                                              mime_type,
+                                              &fd_list,
+                                              &fd_variant,
+                                              &error))
     {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FILE_NOT_FOUND,
-                                             "No selection owner available");
-      return TRUE;
+      g_dbus_method_invocation_return_gerror (invocation, error);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
-
-  if (is_own_source (session, source))
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Tried to read own selection");
-      return TRUE;
-    }
-
-  if (has_pending_read_operation (session->read_data))
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_LIMITS_EXCEEDED,
-                                             "Tried to read in parallel");
-      return TRUE;
-    }
-
-  if (!g_unix_open_pipe (pipe_fds, FD_CLOEXEC, &error))
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Failed open pipe: %s",
-                                             error->message);
-      return TRUE;
-    }
-  pipe_in = pipe_fds[0];
-  pipe_out = pipe_fds[1];
-
-  if (!g_unix_set_fd_nonblocking (pipe_in, TRUE, &error))
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Failed to make pipe non-blocking: %s",
-                                             error->message);
-      return TRUE;
-    }
-
-  fd_list = g_unix_fd_list_new ();
-
-  fd_idx = g_unix_fd_list_append (fd_list, pipe_in, &error);
-  if (fd_idx < 0)
-    {
-      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
-                                             G_DBUS_ERROR_FAILED,
-                                             "Failed to append fd to fd list: %s",
-                                             error->message);
-      return TRUE;
-    }
-  fd_variant = g_variant_new_handle (fd_idx);
-
-  session->read_data = read_data = g_new0 (SelectionReadData, 1);
-  read_data->session = session;
-  read_data->stream = g_unix_output_stream_new (g_steal_fd (&pipe_out), TRUE);
-  read_data->cancellable = g_cancellable_new ();
-  meta_selection_transfer_async (selection,
-                                 META_SELECTION_CLIPBOARD,
-                                 mime_type,
-                                 -1,
-                                 read_data->stream,
-                                 read_data->cancellable,
-                                 (GAsyncReadyCallback) transfer_cb,
-                                 read_data);
 
   meta_dbus_remote_desktop_session_complete_selection_read (skeleton,
                                                             invocation,
                                                             fd_list,
                                                             fd_variant);
 
-  return TRUE;
+  return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
 static MetaEisDeviceTypes
@@ -1965,15 +1282,13 @@ handle_connect_to_eis (MetaDBusRemoteDesktopSession *skeleton,
                        GVariant                     *arg_options)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (skeleton);
-  MetaBackend *backend =
-    meta_dbus_session_manager_get_backend (session->session_manager);
   g_autoptr (GUnixFDList) fd_list = NULL;
   g_autoptr (GError) error = NULL;
   int fd_idx;
   GVariant *fd_variant;
   g_autofd int fd = -1;
 
-  if (!session->eis)
+  if (!meta_eis_is_enabled (session->eis))
     {
       MetaRemoteDesktopDeviceTypes device_types = META_REMOTE_DESKTOP_DEVICE_TYPE_NONE;
       MetaEisDeviceTypes eis_device_types;
@@ -1992,7 +1307,7 @@ handle_connect_to_eis (MetaDBusRemoteDesktopSession *skeleton,
         }
 
       eis_device_types = device_types_to_eis_device_types (device_types);
-      session->eis = meta_eis_new (backend, eis_device_types);
+      meta_eis_enable (session->eis, eis_device_types);
 
       if (session->started)
         initialize_viewports (session);
@@ -2018,7 +1333,7 @@ handle_connect_to_eis (MetaDBusRemoteDesktopSession *skeleton,
                                              "Failed to append socket fd to "
                                              "fd list: %s",
                                              error->message);
-      return TRUE;
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
   fd_variant = g_variant_new_handle (fd_idx);
 
@@ -2316,6 +1631,8 @@ meta_remote_desktop_session_initable_init (GInitable     *initable,
 
   meta_dbus_remote_desktop_session_set_session_id (skeleton, session->session_id);
 
+  session->eis = meta_eis_new (backend);
+
   session->connection =
     meta_dbus_session_manager_get_connection (session->session_manager);
   if (!g_dbus_interface_skeleton_export (interface_skeleton,
@@ -2323,6 +1640,19 @@ meta_remote_desktop_session_initable_init (GInitable     *initable,
                                          session->object_path,
                                          error))
     return FALSE;
+
+  session->clipboard = meta_clipboard_session_new (backend,
+                                                   session->peer_name,
+                                                   session->connection,
+                                                   session->object_path,
+                                                   error);
+  if (!session->clipboard)
+    return FALSE;
+
+  g_signal_connect (session->clipboard, "owner-changed",
+                    G_CALLBACK (on_clipboard_owner_changed), session);
+  g_signal_connect (session->clipboard, "transfer",
+                    G_CALLBACK (on_clipboard_transfer), session);
 
   g_object_bind_property (keymap, "caps-lock-state",
                           session, "caps-lock-state",
@@ -2341,8 +1671,6 @@ meta_remote_desktop_session_initable_init (GInitable     *initable,
     g_signal_connect_swapped (keymap, "state-changed",
                               G_CALLBACK (update_current_keymap), session);
   update_current_keymap (session);
-
-  session->mapping_ids = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 
   return TRUE;
 }
@@ -2389,20 +1717,13 @@ static void
 meta_remote_desktop_session_finalize (GObject *object)
 {
   MetaRemoteDesktopSession *session = META_REMOTE_DESKTOP_SESSION (object);
-  MetaDisplay *display = display_from_session (session);
-  MetaSelection *selection = meta_display_get_selection (display);
 
   g_assert (!meta_remote_desktop_session_is_running (session));
 
   g_cancellable_cancel (session->cancellable);
   g_clear_object (&session->cancellable);
 
-  g_clear_signal_handler (&session->owner_changed_handler_id, selection);
-  reset_current_selection_source (session);
-  cancel_selection_read (session);
-  g_hash_table_unref (session->transfer_requests);
-
-  g_clear_pointer (&session->mapping_ids, g_hash_table_unref);
+  g_clear_object (&session->clipboard);
 
   g_clear_pointer (&session->keymap_description, meta_keymap_description_unref);
   g_clear_pointer (&session->keymap_owner, meta_keymap_description_owner_unref);
@@ -2473,8 +1794,6 @@ meta_remote_desktop_session_init (MetaRemoteDesktopSession *session)
   session->object_path =
     g_strdup_printf (META_REMOTE_DESKTOP_SESSION_DBUS_PATH "/u%u",
                      ++global_session_number);
-
-  session->transfer_requests = g_hash_table_new (NULL, NULL);
 
   session->keymap_owner = meta_keymap_description_owner_new ();
 

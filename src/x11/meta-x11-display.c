@@ -349,11 +349,9 @@ meta_x11_display_dispose (GObject *object)
 
   meta_x11_display_remove_cursor_later (x11_display);
 
-  g_free (x11_display->name);
-  x11_display->name = NULL;
+  g_clear_pointer (&x11_display->name, g_free);
 
-  g_free (x11_display->screen_name);
-  x11_display->screen_name = NULL;
+  g_clear_pointer (&x11_display->screen_name, g_free);
 
   G_OBJECT_CLASS (meta_x11_display_parent_class)->dispose (object);
 }
@@ -491,30 +489,6 @@ query_xcomposite_extension (MetaX11Display *x11_display)
 }
 
 static void
-query_xdamage_extension (MetaX11Display *x11_display)
-{
-  x11_display->have_damage = FALSE;
-
-  x11_display->damage_error_base = 0;
-  x11_display->damage_event_base = 0;
-
-  if (!XDamageQueryExtension (x11_display->xdisplay,
-                              &x11_display->damage_event_base,
-                              &x11_display->damage_error_base))
-    {
-      x11_display->damage_error_base = 0;
-      x11_display->damage_event_base = 0;
-    }
-  else
-    x11_display->have_damage = TRUE;
-
-  meta_topic (META_DEBUG_X11,
-              "Attempted to init Damage, found error base %d event base %d",
-              x11_display->damage_error_base,
-              x11_display->damage_event_base);
-}
-
-static void
 query_xfixes_extension (MetaX11Display *x11_display)
 {
   x11_display->xfixes_error_base = 0;
@@ -602,21 +576,6 @@ init_x11_bell (MetaX11Display *x11_display)
                             XkbUseCoreKbd,
                             XkbAudibleBellMask,
                             0);
-}
-
-/*
- * \bug This is never called! If we had XkbSetAutoResetControls
- * enabled in meta_x11_bell_init(), this wouldn't be a problem,
- * but we don't.
- */
-G_GNUC_UNUSED static void
-shutdown_x11_bell (MetaX11Display *x11_display)
-{
-  /* TODO: persist initial bell state in display, reset here */
-  XkbChangeEnabledControls (x11_display->xdisplay,
-                            XkbUseCoreKbd,
-                            XkbAudibleBellMask,
-                            XkbAudibleBellMask);
 }
 
 static void
@@ -1240,7 +1199,6 @@ meta_x11_display_new (MetaDisplay  *display,
     meta_context_get_wayland_compositor (context);
   g_autoptr (MetaX11Display) x11_display = NULL;
   Display *xdisplay;
-  Screen *xscreen;
   Window xroot;
   int i, number;
   Window new_wm_sn_owner;
@@ -1284,8 +1242,6 @@ meta_x11_display_new (MetaDisplay  *display,
       return NULL;
     }
 
-  xscreen = ScreenOfDisplay (xdisplay, number);
-
   x11_display = g_object_new (META_TYPE_X11_DISPLAY, NULL);
   x11_display->display = display;
 
@@ -1300,8 +1256,6 @@ meta_x11_display_new (MetaDisplay  *display,
 
   x11_display->name = g_strdup (XDisplayName (NULL));
   x11_display->screen_name = get_screen_name (xdisplay, number);
-  x11_display->default_xvisual = DefaultVisualOfScreen (xscreen);
-  x11_display->default_depth = DefaultDepthOfScreen (xscreen);
 
   meta_topic (META_DEBUG_X11, "Creating %d atoms", (int) G_N_ELEMENTS (atom_names));
   XInternAtoms (xdisplay, (char **)atom_names, G_N_ELEMENTS (atom_names),
@@ -1317,7 +1271,6 @@ meta_x11_display_new (MetaDisplay  *display,
   query_xsync_extension (x11_display);
   query_xshape_extension (x11_display);
   query_xcomposite_extension (x11_display);
-  query_xdamage_extension (x11_display);
   query_xfixes_extension (x11_display);
   query_xi_extension (x11_display);
 
@@ -1570,12 +1523,6 @@ Window
 meta_x11_display_get_xroot (MetaX11Display *x11_display)
 {
   return x11_display->xroot;
-}
-
-int
-meta_x11_display_get_damage_event_base (MetaX11Display *x11_display)
-{
-  return x11_display->damage_event_base;
 }
 
 Window

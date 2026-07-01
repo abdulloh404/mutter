@@ -135,12 +135,8 @@ struct _MetaDisplay
 
   MetaStartupNotification *startup_notification;
 
-  ClutterCursorType current_cursor;
-
   MetaStack *stack;
   MetaStackTracker *stack_tracker;
-
-  GSList *startup_sequences;
 
   guint work_area_later;
   guint check_fullscreen_later;
@@ -232,7 +228,6 @@ MetaGravity meta_resize_gravity_from_grab_op (MetaGrabOp op);
 gboolean meta_grab_op_is_moving   (MetaGrabOp op);
 gboolean meta_grab_op_is_resizing (MetaGrabOp op);
 gboolean meta_grab_op_is_mouse    (MetaGrabOp op);
-gboolean meta_grab_op_is_keyboard (MetaGrabOp op);
 
 void meta_display_queue_autoraise_callback  (MetaDisplay *display,
                                              MetaWindow  *window);
@@ -261,8 +256,6 @@ gboolean meta_display_show_resize_popup (MetaDisplay  *display,
                                          MtkRectangle *rect,
                                          int           display_w,
                                          int           display_h);
-
-void meta_display_cancel_touch (MetaDisplay *display);
 
 gboolean meta_display_windows_are_interactable (MetaDisplay *display);
 
@@ -324,3 +317,8 @@ void meta_display_handle_window_enter (MetaDisplay *display,
                                        uint32_t     timestamp_ms,
                                        int          root_x,
                                        int          root_y);
+
+void meta_display_maybe_update_sticky_mouse_focus (MetaDisplay *display);
+
+void meta_display_handle_sticky_mouse_focus_event (MetaDisplay        *display,
+                                                   const ClutterEvent *event);

@@ -30,20 +30,14 @@
 
 #pragma once
 
-#include <gmodule.h>
-
 #include "cogl/cogl-driver-private.h"
 #include "cogl/cogl-texture-driver.h"
 #include "cogl/cogl-context.h"
 #include "cogl/cogl-closure-list-private.h"
-#include "cogl/winsys/cogl-winsys.h"
 
 CoglDriver * cogl_renderer_get_driver (CoglRenderer *renderer);
 
-CoglClosure * cogl_renderer_add_idle_closure (CoglRenderer  *renderer,
-                                              void (*closure)(void *),
-                                              gpointer       data);
+void cogl_renderer_set_driver (CoglRenderer *renderer,
+                               CoglDriver   *driver);
 
-CoglList * cogl_renderer_get_idle_closures (CoglRenderer *renderer);
-
-GModule * cogl_renderer_get_gl_module (CoglRenderer *renderer);
+void cogl_renderer_update_sync (CoglRenderer *renderer);

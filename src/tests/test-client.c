@@ -71,7 +71,7 @@ lookup_window (const char *window_id)
 }
 
 typedef struct {
-  GSource base;
+  GSource parent;
   GSource **self_ref;
   GPollFD event_poll_fd;
   Display *xdisplay;
@@ -443,7 +443,7 @@ process_line (const char       *line,
               GDataInputStream *in)
 {
   GdkDisplay *display = gdk_display_get_default ();
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
   int argc;
   char **argv;
   static int line_count = 0;
@@ -453,7 +453,6 @@ process_line (const char       *line,
   if (!g_shell_parse_argv (line, &argc, &argv, &error))
     {
       g_print ("error parsing command: %s\n", error->message);
-      g_error_free (error);
       return;
     }
 
@@ -1324,7 +1323,7 @@ on_line_received (GObject      *source,
                   gpointer      user_data)
 {
   GDataInputStream *in = G_DATA_INPUT_STREAM (source);
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
   gsize length;
   char *line = g_data_input_stream_read_line_finish_utf8 (in, result, &length, &error);
 

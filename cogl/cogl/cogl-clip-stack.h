@@ -44,7 +44,6 @@
 
 typedef struct _CoglClipStack CoglClipStack;
 typedef struct _CoglClipStackRect CoglClipStackRect;
-typedef struct _CoglClipStackWindowRect CoglClipStackWindowRect;
 typedef struct _CoglClipStackRegion CoglClipStackRegion;
 
 typedef enum
@@ -114,7 +113,7 @@ struct _CoglClipStack
 
 struct _CoglClipStackRect
 {
-  CoglClipStack _parent_data;
+  CoglClipStack parent;
 
   /* The rectangle for this clip */
   float x0;
@@ -138,7 +137,7 @@ struct _CoglClipStackRect
 
 struct _CoglClipStackRegion
 {
-  CoglClipStack _parent_data;
+  CoglClipStack parent;
 
   MtkRegion *region;
 };

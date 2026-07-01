@@ -34,6 +34,10 @@
 #include "wayland/meta-wayland-tablet-seat.h"
 #include "backends/meta-input-settings-private.h"
 
+#ifdef HAVE_XWAYLAND
+#include "wayland/meta-xwayland.h"
+#endif
+
 #include "tablet-v2-server-protocol.h"
 
 #define TABLET_AXIS_MAX 65535
@@ -62,6 +66,7 @@ struct _MetaWaylandTabletTool
   ClutterCursor *cursor;
 
   MetaWaylandSurface *current;
+  MetaWaylandSurface *implicit_grab_surface;
   guint32 pressed_buttons;
   guint32 button_count;
 
@@ -72,6 +77,7 @@ struct _MetaWaylandTabletTool
   float grab_x, grab_y;
 
   gulong current_surface_destroyed_handler_id;
+  gulong implicit_grab_surface_destroyed_handler_id;
   CursorSource cursor_source;
 
   MetaWaylandTablet *current_tablet;
@@ -79,6 +85,9 @@ struct _MetaWaylandTabletTool
 
 static void meta_wayland_tablet_tool_set_current_surface (MetaWaylandTabletTool *tool,
 							  MetaWaylandSurface    *surface);
+
+static void meta_wayland_tablet_tool_set_implicit_grab_surface (MetaWaylandTabletTool *tool,
+                                                                MetaWaylandSurface    *surface);
 
 static MetaBackend *
 backend_from_tool (MetaWaylandTabletTool *tool)
@@ -121,12 +130,16 @@ move_resources_for_client (struct wl_list   *destination,
     }
 }
 
-static void
-meta_wayland_tablet_tool_update_cursor (MetaWaylandTabletTool *tool)
+ClutterCursor *
+meta_wayland_tablet_tool_get_cursor (MetaWaylandTabletTool *tool,
+                                     ClutterSprite         *sprite)
 {
   MetaBackend *backend = backend_from_tool (tool);
   ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
   g_autoptr (ClutterCursor) cursor = NULL;
+
+  if (!tool->current_tablet || tool->current_tablet->sprite != sprite)
+    return NULL;
 
   if (tool->focus_surface)
     {
@@ -162,11 +175,7 @@ meta_wayland_tablet_tool_update_cursor (MetaWaylandTabletTool *tool)
                                            CLUTTER_CURSOR_DEFAULT);
     }
 
-  if (g_set_object (&tool->cursor, cursor))
-    {
-      if (tool->current_tablet && tool->current_tablet->sprite)
-        clutter_sprite_invalidate_cursor (tool->current_tablet->sprite);
-    }
+  return g_steal_pointer (&cursor);
 }
 
 static void
@@ -207,7 +216,8 @@ meta_wayland_tablet_tool_set_cursor_shape (MetaWaylandTabletTool *tool,
   meta_wayland_tablet_tool_set_cursor_surface (tool, NULL);
   tool->cursor_shape = shape;
   tool->cursor_source = CURSOR_SOURCE_SHAPE;
-  meta_wayland_tablet_tool_update_cursor (tool);
+  if (tool->current_tablet)
+    clutter_sprite_invalidate_cursor (tool->current_tablet->sprite);
 }
 
 static enum zwp_tablet_tool_v2_type
@@ -450,6 +460,7 @@ meta_wayland_tablet_tool_free (MetaWaylandTabletTool *tool)
   meta_wayland_tablet_tool_set_current_surface (tool, NULL);
   meta_wayland_tablet_tool_set_focus (tool, NULL, NULL);
   meta_wayland_tablet_tool_set_cursor_surface (tool, NULL);
+  meta_wayland_tablet_tool_set_implicit_grab_surface (tool, NULL);
 
   wl_resource_for_each_safe (resource, next, &tool->resource_list)
     {
@@ -497,6 +508,8 @@ tool_set_cursor (struct wl_client   *client,
       MetaBackend *backend = backend_from_tool (tool);
       MetaWaylandCursorSurface *cursor_surface;
       MetaCursorRenderer *cursor_renderer;
+      int32_t hot_x = hotspot_x;
+      int32_t hot_y = hotspot_y;
 
       cursor_renderer =
         meta_backend_get_cursor_renderer_for_sprite (backend, tablet->sprite);
@@ -504,14 +517,30 @@ tool_set_cursor (struct wl_client   *client,
       cursor_surface = META_WAYLAND_CURSOR_SURFACE (surface->role);
       meta_wayland_cursor_surface_set_renderer (cursor_surface,
                                                 cursor_renderer);
+
+#ifdef HAVE_XWAYLAND
+      if (meta_wayland_surface_is_xwayland (surface))
+        {
+          MetaXWaylandManager *xwayland_manager =
+            &surface->compositor->xwayland_manager;
+          int scale;
+
+          scale = meta_xwayland_get_effective_scale (xwayland_manager);
+          hot_x = (int32_t) round (hot_x / (double) scale);
+          hot_y = (int32_t) round (hot_y / (double) scale);
+        }
+#endif
+
       meta_wayland_cursor_surface_set_hotspot (cursor_surface,
-                                               hotspot_x, hotspot_y);
+                                               hot_x, hot_y);
     }
 
   tool->cursor_shape = CLUTTER_CURSOR_INHERIT;
   tool->cursor_source = CURSOR_SOURCE_SURFACE;
   meta_wayland_tablet_tool_set_cursor_surface (tool, surface);
-  meta_wayland_tablet_tool_update_cursor (tool);
+
+  if (tool->current_tablet)
+    clutter_sprite_invalidate_cursor (tool->current_tablet->sprite);
 }
 
 static void
@@ -580,6 +609,9 @@ meta_wayland_tablet_tool_account_button (MetaWaylandTabletTool *tool,
 
   if (event_type == CLUTTER_BUTTON_PRESS)
     {
+      if (tool->pressed_buttons == 0)
+        meta_wayland_tablet_tool_set_implicit_grab_surface (tool, tool->current);
+
       tool->pressed_buttons |= 1 << (button - 1);
       tool->button_count++;
     }
@@ -587,6 +619,9 @@ meta_wayland_tablet_tool_account_button (MetaWaylandTabletTool *tool,
     {
       tool->pressed_buttons &= ~(1 << (button - 1));
       tool->button_count--;
+
+      if (tool->pressed_buttons == 0)
+        meta_wayland_tablet_tool_set_implicit_grab_surface (tool, NULL);
     }
 }
 
@@ -627,7 +662,6 @@ meta_wayland_tablet_tool_set_current_surface (MetaWaylandTabletTool *tool,
       meta_wayland_tablet_tool_set_cursor_surface (tool, NULL);
       tool->cursor_source = CURSOR_SOURCE_UNSET;
       tool->cursor_shape = CLUTTER_CURSOR_INHERIT;
-      g_clear_object (&tool->cursor);
     }
 
   tablet_seat = tool->seat;
@@ -903,8 +937,7 @@ meta_wayland_tablet_tool_update (MetaWaylandTabletTool *tool,
       meta_wayland_tablet_tool_account_button (tool, event);
       break;
     case CLUTTER_MOTION:
-      if (!tool->pressed_buttons)
-        repick_for_event (tool, event);
+      repick_for_event (tool, event);
       break;
     case CLUTTER_PROXIMITY_IN:
       tool->current_tablet =
@@ -917,10 +950,40 @@ meta_wayland_tablet_tool_update (MetaWaylandTabletTool *tool,
       tool->current_tablet = NULL;
       meta_wayland_tablet_tool_set_current_surface (tool, NULL);
       meta_wayland_tablet_tool_set_cursor_surface (tool, NULL);
-      meta_wayland_tablet_tool_update_cursor (tool);
       break;
     default:
       break;
+    }
+}
+
+static void
+implicit_grab_surface_destroyed (MetaWaylandSurface    *surface,
+                                 MetaWaylandTabletTool *tool)
+{
+  meta_wayland_tablet_tool_set_implicit_grab_surface (tool, NULL);
+}
+
+static void
+meta_wayland_tablet_tool_set_implicit_grab_surface (MetaWaylandTabletTool *tool,
+                                                    MetaWaylandSurface    *surface)
+{
+  if (tool->implicit_grab_surface == surface)
+    return;
+
+  if (tool->implicit_grab_surface)
+    {
+      g_clear_signal_handler (&tool->implicit_grab_surface_destroyed_handler_id,
+                              tool->implicit_grab_surface);
+      tool->implicit_grab_surface = NULL;
+    }
+
+  if (surface)
+    {
+      tool->implicit_grab_surface = surface;
+      tool->implicit_grab_surface_destroyed_handler_id =
+        g_signal_connect (surface, "destroy",
+                          G_CALLBACK (implicit_grab_surface_destroyed),
+                          tool);
     }
 }
 
@@ -1033,6 +1096,12 @@ meta_wayland_tablet_tool_get_current_surface (MetaWaylandTabletTool *tool)
   return tool->current;
 }
 
+MetaWaylandSurface *
+meta_wayland_tablet_tool_get_implicit_grab_surface (MetaWaylandTabletTool *tool)
+{
+  return tool->implicit_grab_surface;
+}
+
 void
 meta_wayland_tablet_tool_focus_surface (MetaWaylandTabletTool *tool,
                                         MetaWaylandSurface    *surface)
@@ -1055,15 +1124,4 @@ meta_wayland_tablet_tool_check_focus_serial (MetaWaylandTabletTool *tool,
     return FALSE;
 
   return TRUE;
-}
-
-ClutterCursor *
-meta_wayland_tablet_tool_get_cursor (MetaWaylandTabletTool *tool,
-                                     ClutterSprite         *sprite)
-{
-  if (tool->current_tablet &&
-      tool->current_tablet->sprite == sprite)
-    return tool->cursor;
-
-  return NULL;
 }

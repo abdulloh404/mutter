@@ -25,7 +25,6 @@
 #include <stdlib.h>
 #include <glib/gi18n-lib.h>
 
-#include "clutter/clutter-accessibility-private.h"
 #include "clutter/clutter-actor-private.h"
 #include "clutter/clutter-backend-private.h"
 #include "clutter/clutter-context-private.h"
@@ -123,26 +122,6 @@ _clutter_boolean_continue_accumulator (GSignalInvocationHint *ihint,
   return continue_emission;
 }
 
-/*
- * Emits a pointer event after having prepared the event for delivery (setting
- * source, generating enter/leave etc.).
- */
-
-static inline void
-emit_event (ClutterStage *stage,
-            ClutterEvent *event)
-{
-  ClutterEventType event_type;
-
-  event_type = clutter_event_type (event);
-
-  if (event_type == CLUTTER_KEY_PRESS ||
-      event_type == CLUTTER_KEY_RELEASE)
-    clutter_accessibility_snoop_key_event (stage, (ClutterKeyEvent *) event);
-
-  clutter_stage_emit_event (stage, event);
-}
-
 /**
  * clutter_stage_handle_event:
  * @stage: a #ClutterStage.
@@ -230,6 +209,7 @@ clutter_stage_handle_event (ClutterStage *stage,
 
   if (event_type == CLUTTER_TOUCH_END ||
       event_type == CLUTTER_TOUCH_CANCEL ||
+      event_type == CLUTTER_PROXIMITY_OUT ||
       event_type == CLUTTER_DEVICE_REMOVED)
     {
       _clutter_stage_process_queued_events (stage);
@@ -273,7 +253,7 @@ _clutter_process_event_details (ClutterActor    *stage,
       case CLUTTER_TOUCH_END:
       case CLUTTER_PROXIMITY_IN:
       case CLUTTER_PROXIMITY_OUT:
-        emit_event (CLUTTER_STAGE (stage), event);
+        clutter_stage_emit_event (CLUTTER_STAGE (stage), event);
         break;
 
       case CLUTTER_DEVICE_REMOVED:
@@ -446,8 +426,7 @@ _clutter_run_repaint_functions (ClutterRepaintFlags flags)
     return;
 
   /* steal the list */
-  invoke_list = context->repaint_funcs;
-  context->repaint_funcs = NULL;
+  invoke_list = g_steal_pointer (&context->repaint_funcs);
 
   reinvoke_list = NULL;
 
@@ -526,8 +505,7 @@ _clutter_clear_events_queue (void)
   while ((event = g_async_queue_try_pop_unlocked (context->events_queue)))
     clutter_event_free (event);
 
-  events_queue = context->events_queue;
-  context->events_queue = NULL;
+  events_queue = g_steal_pointer (&context->events_queue);
 
   g_async_queue_unlock (events_queue);
   g_async_queue_unref (events_queue);

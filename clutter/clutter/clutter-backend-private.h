@@ -36,8 +36,6 @@
 
 G_BEGIN_DECLS
 
-typedef struct _ClutterBackendPrivate   ClutterBackendPrivate;
-
 struct _ClutterBackend
 {
   /*< private >*/
@@ -48,7 +46,6 @@ struct _ClutterBackend
   CoglRenderer *cogl_renderer;
   CoglDisplay *cogl_display;
   CoglContext *cogl_context;
-  GSource *cogl_source;
 
   CoglOnscreen *dummy_onscreen;
 
@@ -73,6 +70,12 @@ struct _ClutterBackendClass
                                                 ClutterStage    *wrapper,
                                                 GError         **error);
   CoglRenderer *        (* get_renderer)       (ClutterBackend  *backend,
+                                                GError         **error);
+  CoglDisplay *         (* get_display)        (ClutterBackend  *backend,
+                                                CoglRenderer    *renderer,
+                                                GError         **error);
+  CoglContext *         (* get_context)        (ClutterBackend  *backend,
+                                                CoglDisplay     *display,
                                                 GError         **error);
   gboolean              (* create_context)     (ClutterBackend  *backend,
                                                 GError         **error);

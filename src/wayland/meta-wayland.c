@@ -47,7 +47,6 @@
 #include "wayland/meta-wayland-fifo.h"
 #include "wayland/meta-wayland-data-device.h"
 #include "wayland/meta-wayland-dma-buf.h"
-#include "wayland/meta-wayland-egl-stream.h"
 #include "wayland/meta-wayland-filter-manager.h"
 #include "wayland/meta-wayland-fixes.h"
 #include "wayland/meta-wayland-idle-inhibit.h"
@@ -76,11 +75,9 @@
 #include "wayland/meta-xwayland.h"
 #endif
 
-#ifdef HAVE_NATIVE_BACKEND
 #include "backends/native/meta-frame-native.h"
 #include "backends/native/meta-renderer-native.h"
 #include "wayland/meta-wayland-drm-lease.h"
-#endif
 
 enum
 {
@@ -219,8 +216,6 @@ emit_frame_callbacks_for_stage_view (MetaWaylandCompositor *compositor,
         g_list_delete_link (compositor->frame_callback_surfaces, l_cur);
     }
 }
-
-#ifdef HAVE_NATIVE_BACKEND
 
 static gboolean
 frame_callback_source_prepare (GSource *base,
@@ -367,7 +362,6 @@ ensure_source_for_stage_view (MetaWaylandCompositor *compositor,
 
   return source;
 }
-#endif /* HAVE_NATIVE_BACKEND */
 
 static gboolean
 clear_time_constraints_for_stage_view_transactions (MetaWaylandCompositor *compositor,
@@ -443,7 +437,6 @@ on_after_update (ClutterStage          *stage,
                  ClutterFrame          *frame,
                  MetaWaylandCompositor *compositor)
 {
-#if defined(HAVE_NATIVE_BACKEND)
   MetaContext *context = meta_wayland_compositor_get_context (compositor);
   MetaBackend *backend = meta_context_get_backend (context);
   GSource *source;
@@ -480,10 +473,6 @@ on_after_update (ClutterStage          *stage,
     return;
 
   g_source_set_ready_time (source, frame_deadline_us);
-#else
-  clear_barrier_for_stage_view_surfaces (compositor, stage_view);
-  emit_frame_callbacks_for_stage_view (compositor, stage_view);
-#endif
 }
 
 void
@@ -594,28 +583,6 @@ meta_wayland_compositor_handle_event (MetaWaylandCompositor *compositor,
   return meta_wayland_seat_handle_event (compositor->seat, event);
 }
 
-/* meta_wayland_compositor_update_key_state:
- * @compositor: the #MetaWaylandCompositor
- * @key_vector: bit vector of key states
- * @key_vector_len: length of @key_vector
- * @offset: the key for the first evdev keycode is found at this offset in @key_vector
- *
- * This function is used to resynchronize the key state that Mutter
- * is tracking with the actual keyboard state. This is useful, for example,
- * to handle changes in key state when a nested compositor doesn't
- * have focus. We need to fix up the XKB modifier tracking and deliver
- * any modifier changes to clients.
- */
-void
-meta_wayland_compositor_update_key_state (MetaWaylandCompositor *compositor,
-                                          char                  *key_vector,
-                                          int                    key_vector_len,
-                                          int                    offset)
-{
-  meta_wayland_keyboard_update_key_state (compositor->seat->keyboard,
-                                          key_vector, key_vector_len, offset);
-}
-
 void
 meta_wayland_compositor_add_frame_callback_surface (MetaWaylandCompositor *compositor,
                                                     MetaWaylandSurface    *surface)
@@ -680,13 +647,6 @@ meta_wayland_compositor_add_timed_transaction (MetaWaylandCompositor  *composito
 
   g_queue_insert_sorted (compositor->timed_transactions, transaction,
                          (GCompareDataFunc)compare_transaction_times, NULL);
-}
-
-void
-meta_wayland_compositor_remove_timed_transaction (MetaWaylandCompositor  *compositor,
-                                                  MetaWaylandTransaction *transaction)
-{
-  g_queue_remove (compositor->timed_transactions, transaction);
 }
 
 void
@@ -905,8 +865,7 @@ meta_wayland_compositor_class_init (MetaWaylandCompositorClass *klass)
 void
 meta_wayland_override_display_name (const char *display_name)
 {
-  g_clear_pointer (&_display_name_override, g_free);
-  _display_name_override = g_strdup (display_name);
+  g_set_str (&_display_name_override, display_name);
 }
 
 static void
@@ -1042,35 +1001,12 @@ meta_wayland_compositor_new (MetaContext *context)
   meta_wayland_xdg_session_management_init (compositor);
   meta_wayland_init_system_bell (compositor);
   meta_wayland_xdg_toplevel_tag_init (compositor);
-#ifdef HAVE_NATIVE_BACKEND
   meta_wayland_drm_lease_manager_init (compositor);
-#endif
   meta_wayland_commit_timing_init (compositor);
   meta_wayland_fifo_init (compositor);
   meta_wayland_init_cursor_shape (compositor);
   meta_wayland_init_color_representation (compositor);
   meta_wayland_init_fixes (compositor);
-
-#ifdef HAVE_WAYLAND_EGLSTREAM
-  {
-    gboolean should_enable_eglstream_controller = TRUE;
-#if defined(HAVE_EGL_DEVICE) && defined(HAVE_NATIVE_BACKEND)
-    MetaRenderer *renderer = meta_backend_get_renderer (backend);
-
-    if (META_IS_RENDERER_NATIVE (renderer))
-      {
-        MetaRendererNative *renderer_native = META_RENDERER_NATIVE (renderer);
-
-        if (meta_renderer_native_get_mode (renderer_native) ==
-            META_RENDERER_NATIVE_MODE_GBM)
-          should_enable_eglstream_controller = FALSE;
-      }
-#endif /* defined(HAVE_EGL_DEVICE) && defined(HAVE_NATIVE_BACKEND) */
-
-    if (should_enable_eglstream_controller)
-      meta_wayland_eglstream_controller_init (compositor);
-  }
-#endif /* HAVE_WAYLAND_EGLSTREAM */
 
 #ifdef HAVE_XWAYLAND
   meta_wayland_x11_interop_init (compositor);

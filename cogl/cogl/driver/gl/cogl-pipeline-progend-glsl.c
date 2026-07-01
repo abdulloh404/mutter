@@ -37,6 +37,7 @@
 
 #include "cogl/cogl-util.h"
 #include "cogl/cogl-context-private.h"
+#include "cogl/cogl-context-egl-private.h"
 #include "cogl/cogl-pipeline-private.h"
 #include "cogl/cogl-offscreen.h"
 #include "cogl/driver/gl/cogl-driver-gl-private.h"
@@ -50,8 +51,6 @@
 #include "cogl/driver/gl/cogl-pipeline-fragend-glsl-private.h"
 #include "cogl/driver/gl/cogl-pipeline-vertend-glsl-private.h"
 #include "cogl/driver/gl/cogl-pipeline-progend-glsl-private.h"
-#include "deprecated/cogl-program-private.h"
-#include "deprecated/cogl-shader-private.h"
 
 /* These are used to generalise updating some uniforms that are
    required when building for drivers missing some fixed function
@@ -98,10 +97,6 @@ typedef struct _UnitState
 typedef struct
 {
   unsigned int ref_count;
-
-  /* Age that the user program had last time we generated a GL
-     program. If it's different then we need to relink the program */
-  unsigned int user_program_age;
 
   GLuint program;
 
@@ -216,7 +211,7 @@ _cogl_pipeline_progend_glsl_get_attrib_location (CoglPipeline *pipeline,
   if (locations[name_index] == ATTRIBUTE_LOCATION_UNKNOWN)
     {
       CoglAttributeNameState *name_state =
-        g_array_index (ctx->attribute_name_index_map,
+        g_array_index (cogl_context_get_attribute_name_index_map (ctx),
                        CoglAttributeNameState *, name_index);
 
       g_return_val_if_fail (name_state != NULL, 0);
@@ -405,17 +400,19 @@ get_uniform_cb (CoglPipeline *pipeline,
   UnitState *unit_state = &program_state->unit_state[state->unit];
   GLint uniform_location;
   CoglContext *ctx = pipeline->context;
+  CoglContextEGL *context_egl = COGL_CONTEXT_EGL (ctx);
   CoglDriver *driver = cogl_context_get_driver (ctx);
+  GString *source_buffer = cogl_context_egl_get_codegen_source_buffer (context_egl);
 
   /* We can reuse the source buffer to create the uniform name because
      the program has now been linked */
-  g_string_set_size (ctx->codegen_source_buffer, 0);
-  g_string_append_printf (ctx->codegen_source_buffer,
+  g_string_set_size (source_buffer, 0);
+  g_string_append_printf (source_buffer,
                           "cogl_sampler%i", layer_index);
 
   GE_RET (uniform_location,
           driver, glGetUniformLocation (state->gl_program,
-                                        ctx->codegen_source_buffer->str));
+                                        source_buffer->str));
 
   /* We can set the uniform immediately because the samplers are the
      unit index not the texture object number so it will never
@@ -424,23 +421,23 @@ get_uniform_cb (CoglPipeline *pipeline,
   if (uniform_location != -1)
     GE (driver, glUniform1i (uniform_location, state->unit));
 
-  g_string_set_size (ctx->codegen_source_buffer, 0);
-  g_string_append_printf (ctx->codegen_source_buffer,
+  g_string_set_size (source_buffer, 0);
+  g_string_append_printf (source_buffer,
                           "_cogl_layer_constant_%i", layer_index);
 
   GE_RET (uniform_location,
           driver, glGetUniformLocation (state->gl_program,
-                                        ctx->codegen_source_buffer->str));
+                                        source_buffer->str));
 
   unit_state->combine_constant_uniform = uniform_location;
 
-  g_string_set_size (ctx->codegen_source_buffer, 0);
-  g_string_append_printf (ctx->codegen_source_buffer,
+  g_string_set_size (source_buffer, 0);
+  g_string_append_printf (source_buffer,
                           "cogl_texture_matrix[%i]", layer_index);
 
   GE_RET (uniform_location,
           driver, glGetUniformLocation (state->gl_program,
-                                        ctx->codegen_source_buffer->str));
+                                        source_buffer->str));
 
   unit_state->texture_matrix_uniform = uniform_location;
 
@@ -525,8 +522,8 @@ static gboolean
 flush_uniform_cb (int uniform_num, void *user_data)
 {
   FlushUniformsClosure *data = user_data;
-  char *uniform_name = g_ptr_array_index (data->ctx->uniform_names,
-                                          uniform_num);
+  GPtrArray *uniform_names = cogl_context_get_uniform_names (data->ctx);
+  char *uniform_name = g_ptr_array_index (uniform_names, uniform_num);
 
   if (COGL_FLAGS_GET (data->uniform_differences, uniform_num))
     {
@@ -631,7 +628,9 @@ _cogl_pipeline_progend_glsl_flush_uniforms (CoglPipeline *pipeline,
   data.program_state = program_state;
   data.ctx = ctx;
 
-  n_uniform_longs = COGL_FLAGS_N_LONGS_FOR_SIZE (ctx->n_uniform_names);
+  n_uniform_longs = COGL_FLAGS_N_LONGS_FOR_SIZE (
+    cogl_context_get_n_uniform_names (ctx)
+  );
 
   data.uniform_differences = g_newa (unsigned long, n_uniform_longs);
 
@@ -709,162 +708,6 @@ _cogl_pipeline_progend_glsl_start (CoglPipeline *pipeline)
   return TRUE;
 }
 
-static CoglPipelineSnippetList *
-get_fragment_snippets (CoglPipeline *pipeline)
-{
-  pipeline =
-    _cogl_pipeline_get_authority (pipeline,
-                                  COGL_PIPELINE_STATE_FRAGMENT_SNIPPETS);
-
-  return &pipeline->big_state->fragment_snippets;
-}
-
-static CoglPipelineSnippetList *
-get_vertex_snippets (CoglPipeline *pipeline)
-{
-  pipeline =
-    _cogl_pipeline_get_authority (pipeline,
-                                  COGL_PIPELINE_STATE_VERTEX_SNIPPETS);
-
-  return &pipeline->big_state->vertex_snippets;
-}
-
-static gboolean
-needs_recompile (CoglShader   *shader,
-                 CoglPipeline *pipeline,
-                 CoglPipeline *prev)
-{
-  /* XXX: currently the only things that will affect the
-   * boilerplate for user shaders, apart from driver features,
-   * are the pipeline layer-indices, texture-unit-indices and
-   * snippets
-   */
-  CoglPipeline *authority, *authority_prev;
-
-  if (pipeline == prev)
-    return FALSE;
-
-  if (!_cogl_pipeline_layer_and_unit_numbers_equal (prev, pipeline))
-    return TRUE;
-
-  switch (shader->type)
-    {
-    case COGL_SHADER_TYPE_VERTEX:
-      authority =
-        _cogl_pipeline_get_authority (pipeline,
-                                      COGL_PIPELINE_STATE_VERTEX_SNIPPETS);
-      authority_prev =
-        _cogl_pipeline_get_authority (prev,
-                                      COGL_PIPELINE_STATE_VERTEX_SNIPPETS);
-
-      if (!_cogl_pipeline_vertex_snippets_state_equal (authority_prev, authority))
-        return TRUE;
-      break;
-    case COGL_SHADER_TYPE_FRAGMENT:
-      authority =
-        _cogl_pipeline_get_authority (pipeline,
-                                      COGL_PIPELINE_STATE_FRAGMENT_SNIPPETS);
-      authority_prev =
-        _cogl_pipeline_get_authority (prev,
-                                      COGL_PIPELINE_STATE_FRAGMENT_SNIPPETS);
-
-      if (!_cogl_pipeline_fragment_snippets_state_equal (authority_prev, authority))
-        return TRUE;
-      break;
-    default:
-      g_assert_not_reached ();
-      break;
-    }
-
-  return FALSE;
-}
-
-static void
-_cogl_shader_compile_real (CoglShader   *shader,
-                           CoglPipeline *pipeline)
-{
-  g_autoptr(GString) hooks_source = NULL;
-  CoglPipelineSnippetData snippet_data;
-  const char *shader_sources[4];
-  GLenum gl_type;
-  GLint status;
-  CoglContext *ctx = pipeline->context;
-  CoglDriver *driver = cogl_context_get_driver (ctx);
-
-  if (shader->gl_handle)
-    {
-      if (!needs_recompile (shader, pipeline, shader->compilation_pipeline))
-        return;
-
-      GE (driver, glDeleteShader (shader->gl_handle));
-      shader->gl_handle = 0;
-
-      g_clear_object (&shader->compilation_pipeline);
-    }
-
-  hooks_source = g_string_new ("");
-  memset (&snippet_data, 0, sizeof (snippet_data));
-  snippet_data.chain_function = "cogl_main";
-  snippet_data.final_name = "cogl_hooks";
-  snippet_data.source_buf = hooks_source;
-
-  switch (shader->type)
-    {
-    case COGL_SHADER_TYPE_VERTEX:
-      gl_type = GL_VERTEX_SHADER;
-      snippet_data.snippets = get_vertex_snippets (pipeline);
-      snippet_data.hook = COGL_SNIPPET_HOOK_VERTEX;
-      snippet_data.function_prefix = "cogl_vertex_hook";
-      break;
-    case COGL_SHADER_TYPE_FRAGMENT:
-      gl_type = GL_FRAGMENT_SHADER;
-      snippet_data.snippets = get_fragment_snippets (pipeline);
-      snippet_data.hook = COGL_SNIPPET_HOOK_FRAGMENT;
-      snippet_data.function_prefix = "cogl_fragment_hook";
-      break;
-    default:
-      g_assert_not_reached ();
-      break;
-    }
-
-  _cogl_pipeline_snippet_generate_code (&snippet_data);
-
-  shader_sources[0] = "#define main cogl_main\n";
-  shader_sources[1] = shader->source;
-  shader_sources[2] = hooks_source->str;
-  shader_sources[3] = "#undef main\n"
-                      "void main () { cogl_hooks(); }\n";
-
-  GE_RET (shader->gl_handle, driver, glCreateShader (gl_type));
-
-  _cogl_glsl_shader_set_source_with_boilerplate (ctx,
-                                                 shader->gl_handle,
-                                                 gl_type,
-                                                 pipeline,
-                                                 G_N_ELEMENTS (shader_sources),
-                                                 shader_sources,
-                                                 NULL);
-  GE (driver, glCompileShader (shader->gl_handle));
-
-  shader->compilation_pipeline = g_object_ref (pipeline);
-
-  GE (driver, glGetShaderiv (shader->gl_handle, GL_COMPILE_STATUS, &status));
-  if (!status)
-    {
-      char buffer[512];
-      int len = 0;
-
-      GE (driver, glGetShaderInfoLog (shader->gl_handle, 511, &len, buffer));
-      buffer[len] = '\0';
-
-      g_warning ("Failed to compile GLSL program:\n"
-                 "src:\n%s\n"
-                 "error:\n%s\n",
-                 shader->source,
-                 buffer);
-    }
-}
-
 static void
 _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
                                  unsigned long pipelines_difference)
@@ -873,14 +716,12 @@ _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
   GLuint gl_program;
   gboolean program_changed = FALSE;
   UpdateUniformsState state;
-  CoglProgram *user_program;
   CoglPipelineCacheEntry *cache_entry = NULL;
   CoglContext *ctx = pipeline->context;
+  CoglContextEGL *ctx_egl = COGL_CONTEXT_EGL (ctx);
   CoglDriver *driver = cogl_context_get_driver (ctx);
 
   program_state = get_program_state (pipeline);
-
-  user_program = cogl_pipeline_get_user_program (pipeline);
 
   if (program_state == NULL)
     {
@@ -907,7 +748,7 @@ _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
                           (COGL_DEBUG_DISABLE_PROGRAM_CACHES))))
             {
               cache_entry =
-                _cogl_pipeline_cache_get_combined_template (ctx->pipeline_cache,
+                _cogl_pipeline_cache_get_combined_template (cogl_context_get_pipeline_cache (ctx),
                                                             authority);
 
               program_state = get_program_state (cache_entry->pipeline);
@@ -932,37 +773,11 @@ _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
         set_program_state (pipeline, program_state);
     }
 
-  /* If the program has changed since the last link then we do
-   * need to relink */
-  if (program_state->program && user_program &&
-       user_program->age != program_state->user_program_age)
-    {
-      GE (driver, glDeleteProgram (program_state->program));
-      program_state->program = 0;
-    }
-
   if (program_state->program == 0)
     {
       GLuint backend_shader;
-      GSList *l;
 
       GE_RET (program_state->program, driver, glCreateProgram ());
-
-      /* Attach all of the shader from the user program */
-      if (user_program)
-        {
-          for (l = user_program->attached_shaders; l; l = l->next)
-            {
-              CoglShader *shader = l->data;
-
-              _cogl_shader_compile_real (shader, pipeline);
-
-              GE (driver, glAttachShader (program_state->program,
-                                          shader->gl_handle));
-            }
-
-          program_state->user_program_age = user_program->age;
-        }
 
       /* Attach any shaders from the GLSL backends */
       if ((backend_shader = _cogl_pipeline_fragend_glsl_get_shader (pipeline)))
@@ -984,16 +799,16 @@ _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
 
   gl_program = program_state->program;
 
-  if (ctx->current_gl_program != gl_program)
+  if (cogl_context_egl_get_current_gl_program (ctx_egl) != gl_program)
     {
       cogl_driver_gl_clear_gl_errors (COGL_DRIVER_GL (driver));
       GE (driver, glUseProgram (gl_program));
       if (cogl_driver_gl_get_gl_error (COGL_DRIVER_GL (driver)) == GL_NO_ERROR)
-        ctx->current_gl_program = gl_program;
+        cogl_context_egl_set_current_gl_program (ctx_egl, gl_program);
       else
         {
           GE (driver, glUseProgram (0));
-          ctx->current_gl_program = 0;
+          cogl_context_egl_set_current_gl_program (ctx_egl, 0);
         }
     }
 
@@ -1055,11 +870,6 @@ _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
                                               program_state,
                                               gl_program,
                                               program_changed);
-
-  if (user_program)
-    _cogl_program_flush_uniforms (ctx, user_program,
-                                  gl_program,
-                                  program_changed);
 
   /* We need to track the last pipeline that the program was used with
    * so know if we need to update all of the uniforms */
@@ -1163,8 +973,8 @@ _cogl_pipeline_progend_glsl_pre_paint (CoglPipeline *pipeline,
 
   program_state = get_program_state (pipeline);
 
-  projection_entry = ctx->current_projection_entry;
-  modelview_entry = ctx->current_modelview_entry;
+  projection_entry = cogl_context_get_current_projection_entry (ctx);
+  modelview_entry = cogl_context_get_current_modelview_entry (ctx);
 
   /* An initial pipeline is flushed while creating the context. At
      this point there are no matrices selected so we can't do
@@ -1172,7 +982,7 @@ _cogl_pipeline_progend_glsl_pre_paint (CoglPipeline *pipeline,
   if (modelview_entry == NULL || projection_entry == NULL)
     return;
 
-  needs_flip = cogl_framebuffer_is_y_flipped (ctx->current_draw_buffer);
+  needs_flip = cogl_framebuffer_is_y_flipped (cogl_context_get_current_draw_buffer (ctx));
 
   projection_changed =
     _cogl_matrix_entry_cache_maybe_update (&program_state->projection_cache,
@@ -1210,7 +1020,7 @@ _cogl_pipeline_progend_glsl_pre_paint (CoglPipeline *pipeline,
               graphene_matrix_t tmp_matrix;
               cogl_matrix_entry_get (projection_entry, &tmp_matrix);
               graphene_matrix_multiply (&tmp_matrix,
-                                        &ctx->y_flip_matrix,
+                                        cogl_context_get_y_flip_matrix (ctx),
                                         &projection);
             }
           else

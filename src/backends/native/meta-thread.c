@@ -52,7 +52,7 @@ typedef struct _MetaThreadCallbackData
 
 typedef struct _MetaThreadCallbackSource
 {
-  GSource base;
+  GSource parent;
 
   GMutex mutex;
   GCond cond;
@@ -566,7 +566,7 @@ thread_impl_func (gpointer user_data)
 
 typedef struct _WrapperSource
 {
-  GSource base;
+  GSource parent;
 
   GMainContext *thread_main_context;
 
@@ -887,33 +887,6 @@ meta_thread_class_register_impl_type (MetaThreadClass *thread_class,
   class_priv->impl_type = impl_type;
 }
 
-void
-meta_thread_reset_thread_type (MetaThread     *thread,
-                               MetaThreadType  thread_type)
-{
-  MetaThreadPrivate *priv = meta_thread_get_instance_private (thread);
-
-  if (priv->thread_type == thread_type)
-    return;
-
-  tear_down_thread (thread);
-  g_assert (!priv->wrapper_source);
-
-  priv->thread_type = thread_type;
-
-  start_thread (thread);
-
-  switch (priv->thread_type)
-    {
-    case META_THREAD_TYPE_USER:
-      g_assert (priv->wrapper_source);
-      break;
-    case META_THREAD_TYPE_KERNEL:
-      g_assert (!priv->wrapper_source);
-      break;
-    }
-}
-
 static int
 dispatch_callbacks (MetaThread *thread,
                     GList      *pending_callbacks)
@@ -931,28 +904,6 @@ dispatch_callbacks (MetaThread *thread,
     }
 
   return callback_count;
-}
-
-void
-meta_thread_dispatch_callbacks (MetaThread   *thread,
-                                GMainContext *main_context)
-{
-  MetaThreadPrivate *priv = meta_thread_get_instance_private (thread);
-  MetaThreadCallbackSource *callback_source;
-  g_autoptr (GList) pending_callbacks = NULL;
-
-  if (!main_context)
-    main_context = g_main_context_default ();
-
-  callback_source = g_hash_table_lookup (priv->callback_sources, main_context);
-
-  g_assert (callback_source->main_context == main_context);
-
-  g_mutex_lock (&priv->callbacks_mutex);
-  pending_callbacks = g_steal_pointer (&callback_source->callbacks);
-  g_mutex_unlock (&priv->callbacks_mutex);
-
-  dispatch_callbacks (thread, pending_callbacks);
 }
 
 void
@@ -1122,7 +1073,7 @@ meta_thread_register_callback_context (MetaThread   *thread,
   callback_source->thread = thread;
   callback_source->main_context = main_context;
 
-  g_source_set_ready_time (&callback_source->base, -1);
+  g_source_set_ready_time (&callback_source->parent, -1);
   g_source_set_priority (source, G_PRIORITY_HIGH + 1);
   g_source_attach (source, main_context);
   g_source_unref (source);
@@ -1178,7 +1129,7 @@ meta_thread_queue_callback (MetaThread         *thread,
   callback_source->needs_flush = TRUE;
   callback_source->callbacks = g_list_append (callback_source->callbacks,
                                               callback_data);
-  g_source_set_ready_time (&callback_source->base, 0);
+  g_source_set_ready_time (&callback_source->parent, 0);
   g_mutex_unlock (&callback_source->mutex);
 }
 

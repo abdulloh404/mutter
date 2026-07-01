@@ -111,12 +111,11 @@ variables:
     - .skip-git-clone
   variables:
     FDO_DISTRIBUTION_VERSION: 44
-    BASE_TAG: '2026-03-20.0'
+    BASE_TAG: '2026-06-02.0'
     MUTTER_USER: 'meta-user'
     FDO_DISTRIBUTION_PACKAGES:
       accountsservice-devel
       clang
-      egl-wayland-devel
       gcovr
       gnome-kiosk
       gnome-shell
@@ -152,7 +151,6 @@ variables:
       'pkgconfig(xrandr)'
       'pkgconfig(xrender)'
       'pkgconfig(xtst)'
-      qrencode-devel
 
 
     FDO_DISTRIBUTION_EXEC: |
@@ -398,15 +396,7 @@ check-python-code-style:
 
 .build-mutter-base:
   variables:
-    # Add x11 here to keep the existing test matrix
-    # We already have wayland-only build tests
-    # so adding x11 true is simpler than swapping
-    # all the existing jobs for x11-only
-    # This is temporary anyway as x11 should be going
-    # to live in a farm soon anyway
     BASE_MESON_OPTIONS:
-      -Degl_device=true
-      -Dwayland_eglstream=true
       -Dcatch=true
 
 .build-mutter:
@@ -480,8 +470,6 @@ build-without-opengl@x86_64:
         --wrap-mode nofallback
         -Dbuildtype=debugoptimized
         -Dopengl=false
-        -Degl_device=true
-        -Dwayland_eglstream=true
         -Dintrospection=false
     - meson compile -C build
     - sudo meson install --no-rebuild -C build

@@ -28,6 +28,5 @@ G_DECLARE_FINAL_TYPE (MdkMonitor, mdk_monitor,
                       MDK, MONITOR,
                       GtkWidget)
 
-MdkMonitor * mdk_monitor_new (MdkContext *context);
-
-MdkStream * mdk_monitor_get_stream (MdkMonitor *monitor);
+MdkMonitor * mdk_monitor_new (MdkContext *context,
+                              MdkSize    *default_size);

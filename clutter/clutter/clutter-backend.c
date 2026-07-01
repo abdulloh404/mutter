@@ -90,14 +90,8 @@ clutter_backend_dispose (GObject *gobject)
   g_clear_object (&backend->cogl_display);
   g_clear_object (&backend->cogl_context);
   g_clear_object (&backend->dummy_onscreen);
-  if (backend->stage_window)
-    {
-      g_object_remove_weak_pointer (G_OBJECT (backend->stage_window),
-                                    (gpointer *) &backend->stage_window);
-      backend->stage_window = NULL;
-    }
+  g_clear_weak_pointer (&backend->stage_window);
 
-  g_clear_pointer (&backend->cogl_source, g_source_destroy);
 #ifdef HAVE_FONTS
   g_clear_pointer (&backend->font_options, cairo_font_options_destroy);
 #endif
@@ -183,12 +177,12 @@ clutter_backend_do_real_create_context (ClutterBackend  *backend,
     goto error;
 
   CLUTTER_NOTE (BACKEND, "Connecting the renderer");
-  cogl_renderer_set_driver (backend->cogl_renderer, driver_id);
+  cogl_renderer_set_driver_id (backend->cogl_renderer, driver_id);
   if (!cogl_renderer_connect (backend->cogl_renderer, error))
     goto error;
 
   CLUTTER_NOTE (BACKEND, "Creating Cogl display");
-  backend->cogl_display = cogl_display_new (backend->cogl_renderer);
+  backend->cogl_display = klass->get_display (backend, backend->cogl_renderer, error);
 
   if (backend->cogl_display == NULL)
     goto error;
@@ -198,7 +192,7 @@ clutter_backend_do_real_create_context (ClutterBackend  *backend,
     goto error;
 
   CLUTTER_NOTE (BACKEND, "Creating the Cogl context");
-  backend->cogl_context = cogl_context_new (backend->cogl_display, error);
+  backend->cogl_context = klass->get_context (backend, backend->cogl_display, error);
   if (backend->cogl_context == NULL)
     goto error;
 
@@ -281,9 +275,6 @@ clutter_backend_real_create_context (ClutterBackend  *backend,
 
       return FALSE;
     }
-
-  backend->cogl_source = cogl_glib_source_new (backend->cogl_renderer, G_PRIORITY_DEFAULT);
-  g_source_attach (backend->cogl_source, NULL);
 
   return TRUE;
 }

@@ -32,10 +32,12 @@
 #include "config.h"
 
 #include "cogl/cogl-context-private.h"
+#include "cogl/cogl-context-egl-private.h"
 #include "cogl/cogl-framebuffer-private.h"
 #include "cogl/cogl-framebuffer.h"
 #include "cogl/cogl-indices-private.h"
 #include "cogl/cogl-offscreen-private.h"
+#include "cogl/cogl-renderer-private.h"
 #include "cogl/cogl-texture-private.h"
 #include "cogl/driver/gl/cogl-driver-gl-private.h"
 #include "cogl/driver/gl/cogl-framebuffer-gl-private.h"
@@ -124,13 +126,13 @@ cogl_gl_framebuffer_flush_dither_state (CoglGlFramebuffer *gl_framebuffer)
   gboolean is_dither_enabled;
 
   is_dither_enabled = cogl_framebuffer_get_dither_enabled (framebuffer);
-  if (ctx->current_gl_dither_enabled != is_dither_enabled)
+  if (cogl_context_egl_get_current_gl_dither_enabled (COGL_CONTEXT_EGL (ctx)) != is_dither_enabled)
     {
       if (is_dither_enabled)
         GE (driver, glEnable (GL_DITHER));
       else
         GE (driver, glDisable (GL_DITHER));
-      ctx->current_gl_dither_enabled = is_dither_enabled;
+      cogl_context_egl_set_current_gl_dither_enabled (COGL_CONTEXT_EGL (ctx), is_dither_enabled);
     }
 }
 
@@ -167,6 +169,7 @@ cogl_gl_framebuffer_flush_front_face_winding_state (CoglGlFramebuffer *gl_frameb
   CoglFramebuffer *framebuffer =
     cogl_framebuffer_driver_get_framebuffer (driver);
   CoglContext *context = cogl_framebuffer_get_context (framebuffer);
+  CoglPipeline *current_pipeline = cogl_context_get_current_pipeline (context);
   CoglPipelineCullFaceMode mode;
 
   /* NB: The face winding state is actually owned by the current
@@ -175,10 +178,10 @@ cogl_gl_framebuffer_flush_front_face_winding_state (CoglGlFramebuffer *gl_frameb
    * If we don't have a current pipeline then we can just assume that
    * when we later do flush a pipeline we will check the current
    * framebuffer to know how to setup the winding */
-  if (!context->current_pipeline)
+  if (!current_pipeline)
     return;
 
-  mode = cogl_pipeline_get_cull_face_mode (context->current_pipeline);
+  mode = cogl_pipeline_get_cull_face_mode (current_pipeline);
 
   /* If the current CoglPipeline has a culling mode that doesn't care
    * about the winding we can avoid forcing an update of the state and
@@ -190,9 +193,9 @@ cogl_gl_framebuffer_flush_front_face_winding_state (CoglGlFramebuffer *gl_frameb
   /* Since the winding state is really owned by the current pipeline
    * the way we "flush" an updated winding is to dirty the pipeline
    * state... */
-  context->current_pipeline_changes_since_flush |=
-    COGL_PIPELINE_STATE_CULL_FACE;
-  context->current_pipeline_age--;
+  cogl_context_add_current_pipeline_changes_since_flush (context,
+                                                         COGL_PIPELINE_STATE_CULL_FACE);
+  cogl_context_decrement_current_pipeline_age (context);
 }
 
 void
@@ -274,16 +277,15 @@ cogl_gl_framebuffer_clear (CoglFramebufferDriver *fb_driver,
 
       is_depth_writing_enabled =
         cogl_framebuffer_get_depth_write_enabled (framebuffer);
-      if (ctx->depth_writing_enabled_cache != is_depth_writing_enabled)
+      if (cogl_context_egl_get_depth_writing_enabled_cache (COGL_CONTEXT_EGL (ctx)) != is_depth_writing_enabled)
         {
           GE (driver, glDepthMask (is_depth_writing_enabled));
 
-          ctx->depth_writing_enabled_cache = is_depth_writing_enabled;
+          cogl_context_egl_set_depth_writing_enabled_cache (COGL_CONTEXT_EGL (ctx), is_depth_writing_enabled);
 
           /* Make sure the DepthMask is updated when the next primitive is drawn */
-          ctx->current_pipeline_changes_since_flush |=
-            COGL_PIPELINE_STATE_DEPTH;
-          ctx->current_pipeline_age--;
+          cogl_context_add_current_pipeline_changes_since_flush (ctx, COGL_PIPELINE_STATE_DEPTH);
+          cogl_context_decrement_current_pipeline_age (ctx);
         }
     }
 
@@ -298,10 +300,11 @@ static void
 cogl_gl_framebuffer_finish (CoglFramebufferDriver *fb_driver)
 {
   CoglContext *ctx = context_from_driver (fb_driver);
+  CoglRenderer *renderer = cogl_context_get_renderer (ctx);
   CoglDriver *driver = cogl_context_get_driver (ctx);
 
   /* Update our "latest" sync fd to contain all previous work */
-  _cogl_context_update_sync (ctx);
+  cogl_renderer_update_sync (renderer);
 
   GE (driver, glFinish ());
 }
@@ -310,10 +313,11 @@ static void
 cogl_gl_framebuffer_flush (CoglFramebufferDriver *fb_driver)
 {
   CoglContext *ctx = context_from_driver (fb_driver);
+  CoglRenderer *renderer = cogl_context_get_renderer (ctx);
   CoglDriver *driver = cogl_context_get_driver (ctx);
 
   /* Update our "latest" sync fd to contain all previous work */
-  _cogl_context_update_sync (ctx);
+  cogl_renderer_update_sync (renderer);
 
   GE (driver, glFlush ());
 }

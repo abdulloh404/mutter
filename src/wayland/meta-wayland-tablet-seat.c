@@ -340,13 +340,6 @@ meta_wayland_tablet_seat_lookup_tablet (MetaWaylandTabletSeat *tablet_seat,
   return g_hash_table_lookup (tablet_seat->tablets, device);
 }
 
-MetaWaylandTabletTool *
-meta_wayland_tablet_seat_lookup_tool (MetaWaylandTabletSeat  *tablet_seat,
-                                      ClutterInputDeviceTool *tool)
-{
-  return g_hash_table_lookup (tablet_seat->tools, tool);
-}
-
 MetaWaylandTabletPad *
 meta_wayland_tablet_seat_lookup_pad (MetaWaylandTabletSeat *tablet_seat,
                                      ClutterInputDevice    *device)
@@ -619,6 +612,28 @@ meta_wayland_tablet_seat_get_current_surface (MetaWaylandTabletSeat *tablet_seat
 
       if (meta_wayland_tablet_tool_has_current_tablet (tool, tablet))
         return meta_wayland_tablet_tool_get_current_surface (tool);
+    }
+
+  return NULL;
+}
+
+MetaWaylandSurface *
+meta_wayland_tablet_seat_get_implicit_grab_surface (MetaWaylandTabletSeat *tablet_seat,
+                                                    ClutterInputDevice    *device)
+{
+  MetaWaylandTablet *tablet;
+  g_autoptr (GList) tools = NULL;
+  GList *l;
+
+  tools = g_hash_table_get_values (tablet_seat->tools);
+  tablet = meta_wayland_tablet_seat_lookup_tablet (tablet_seat, device);
+
+  for (l = tools; l; l = l->next)
+    {
+      MetaWaylandTabletTool *tool = l->data;
+
+      if (meta_wayland_tablet_tool_has_current_tablet (tool, tablet))
+        return meta_wayland_tablet_tool_get_implicit_grab_surface (tool);
     }
 
   return NULL;

@@ -83,6 +83,7 @@ typedef struct _ClutterVirtualInputDevice       ClutterVirtualInputDevice;
 
 typedef struct _ClutterInputMethod              ClutterInputMethod;
 typedef struct _ClutterInputFocus               ClutterInputFocus;
+typedef struct _ClutterPreeditAttribute         ClutterPreeditAttribute;
 typedef struct _ClutterFocus                    ClutterFocus;
 typedef struct _ClutterKeyFocus                 ClutterKeyFocus;
 typedef struct _ClutterSprite                   ClutterSprite;
@@ -294,6 +295,11 @@ void                clutter_paint_volume_set_depth           (ClutterPaintVolume
                                                               gfloat                    depth);
 CLUTTER_EXPORT
 gfloat              clutter_paint_volume_get_depth           (const ClutterPaintVolume *pv);
+CLUTTER_EXPORT
+void                clutter_paint_volume_scale               (ClutterPaintVolume       *pv,
+                                                              float                     x_scale,
+                                                              float                     y_scale,
+                                                              float                     z_scale);
 CLUTTER_EXPORT
 void                clutter_paint_volume_union               (ClutterPaintVolume       *pv,
                                                               const ClutterPaintVolume *another_pv);

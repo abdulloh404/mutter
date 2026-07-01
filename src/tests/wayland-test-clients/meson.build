@@ -14,6 +14,17 @@ wayland_test_client_utils = [
   test_driver_protocol_code,
 ]
 
+wayland_test_client_utils_deps = [
+  gio_unix_dep,
+  glib_dep,
+  gobject_dep,
+  wayland_client_dep,
+  libdrm_dep,
+  libgbm_dep,
+  m_dep,
+  xkbcommon_dep,
+]
+
 wayland_test_clients = [
   {
     'name': 'buffer-transform',
@@ -56,6 +67,9 @@ wayland_test_clients = [
     'extra_deps': [
       wayland_cursor_dep,
     ],
+  },
+  {
+    'name': 'repeated-preferred-scale',
   },
   {
     'name': 'service-client',
@@ -160,20 +174,22 @@ wayland_test_clients = [
   {
     'name': 'invalid-geometry',
   },
+  {
+    'name': 'dnd-order',
+  },
+  {
+    'name': 'dnd-reuse-icon',
+  },
+  {
+    'name': 'touch-dnd-same-surface',
+  },
 ]
 
 test_client_executables = {}
 
 foreach test : wayland_test_clients
   test_name = test['name']
-  deps = [
-    glib_dep,
-    gobject_dep,
-    wayland_client_dep,
-    libdrm_dep,
-    libgbm_dep,
-    m_dep,
-  ]
+  deps = wayland_test_client_utils_deps
   if test.has_key('extra_deps')
     deps += test['extra_deps']
   endif

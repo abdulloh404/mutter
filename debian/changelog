@@ -1,3 +1,73 @@
+mutter (51~alpha-1) UNRELEASED; urgency=medium
+
+  * New upstream release 51.alpha
+  * Bump the Mutter API/ABI from 18 to 51.
+  * Update build dependencies:
+    - Drop deprecated libnvidia-egl-wayland support - GBM only now.
+    - Udev is no longer optional.
+    - Bump wayland-protocols requirement to 1.48.
+  * Drop upstreamed patches:
+    - wayland-Drop-semi-temporary-variable.patch
+    - wayland-Only-schedule-a-single-cursor-location-update.patch
+  * Refresh patches:
+    - workarounds/Mark-several-additional-tests-as-flaky.patch
+    - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
+    - workarounds/tests-Skip-thread-priority-test.patch
+  * Update symbol versions:
+    - libmutter-51-0.symbols
+    - libmutter-test-51.symbols
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
+
+mutter (50.2-3) unstable; urgency=medium
+
+  * Team upload
+  * d/p/wayland-Only-schedule-a-single-cursor-location-update.patch
+    d/p/wayland-Drop-semi-temporary-variable.patch:
+    Add patches proposed upstream to avoid (harmless) log spam in some
+    situations (Closes: #1139266)
+  * d/rules, d/tests: Give up on using the upstream test suite as a QA gate.
+    In the past we've tried to curate the tests and separate them into
+    reliable and flaky, but some of the parts that are unreliable seem
+    to be in common code like setup/teardown.
+    Run the tests anyway, even if their result can't be an automated QA
+    gate: that will hopefully let us distinguish between architectures
+    that mostly work, and architectures (if any) that don't work at all.
+    (Closes: #1121518, #1138999)
+  * d/tests/libmutter-18-dev:
+    Reinstate a superficial autopkgtest for the -dev package.
+    This checks that dependencies are met and pkgconf succeeds. Before
+    GNOME 50, the equivalent test used meta_is_wayland_compositor(), but
+    that no longer exists, so call a different harmless function instead.
+
+ -- Simon McVittie <smcv@debian.org>  Mon, 08 Jun 2026 15:10:29 +0100
+
+mutter (50.2-2) unstable; urgency=medium
+
+  * Team upload
+  * Upload to unstable (transition: #1132301)
+
+ -- Simon McVittie <smcv@debian.org>  Sat, 06 Jun 2026 10:09:30 +0100
+
+mutter (50.2-1) experimental; urgency=medium
+
+  * Team upload
+
+  [ Simon McVittie ]
+  * New upstream stable release
+  * d/copyright: Update
+  * Standards-Version: 4.7.4 (no changes required)
+  * d/*.symbols: Update
+
+  [ Michael R. Crusoe ]
+  * d/control: build-dep on dh_python & dh-sequence-python3 to ensure that
+    "#!/usr/bin/env python3" is rewritten as "#! /usr/bin/python3" as per
+    the Debian Python Policy section 5.1 "Interpreter directive".
+    Tag binary packages mutter-common and mutter-common-bin for the rewrite
+    processing by adding "${python3:Depends}" to their Depends stanzas.
+
+ -- Simon McVittie <smcv@debian.org>  Thu, 04 Jun 2026 09:10:04 +0100
+
 mutter (50.1-0ubuntu4) stonking; urgency=medium
 
   * d/p: Fix same-window drag-and-drop on touchscreen (LP: #2151278)

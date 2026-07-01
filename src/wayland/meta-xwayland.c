@@ -238,8 +238,7 @@ try_display (int      display,
  out:
   if (!ret)
     {
-      g_free (filename);
-      filename = NULL;
+      g_clear_pointer (&filename, g_free);
 
       g_clear_fd (&fd, NULL);
     }
@@ -868,6 +867,8 @@ meta_xwayland_start_xserver (MetaXWaylandManager *manager,
                                  steal_fd (&manager->private_connection.unix_fd), 7);
 
   g_subprocess_launcher_setenv (launcher, "WAYLAND_SOCKET", "3", TRUE);
+
+  g_subprocess_launcher_unsetenv (launcher, "DISPLAY");
 
   i = 0;
   args[i++] = XWAYLAND_PATH;

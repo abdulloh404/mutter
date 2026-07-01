@@ -165,6 +165,7 @@ test_env_variables = {
   'MUTTER_GDCTL_TEST_RESULT_DIR': mutter_builddir / 'meson-logs' / 'tests' / 'gdctl',
   'GSETTINGS_SCHEMA_DIR': ':'.join([mutter_builddir / 'src' / 'tests',
                                     locally_compiled_schemas_dir]),
+  'MUTTER_DEBUG_A11Y_MANAGER_WITHOUT_ACCESS_CONTROL': '1',
 }
 
 foreach name, value: test_env_variables
@@ -237,6 +238,8 @@ endif
 wayland_test_utils = [
   'meta-wayland-test-driver.c',
   'meta-wayland-test-driver.h',
+  'meta-wayland-test-runner.c',
+  'meta-wayland-test-runner.h',
   'meta-wayland-test-utils.c',
   'meta-wayland-test-utils.h',
   test_driver_server_header,
@@ -786,22 +789,23 @@ kms_test_cases = [
     'variants': [['', test_env_variables + kms_thread_user_variables]],
   },
   {
-    'name': 'kms',
-    'suite': 'backends/native/kms',
-    'sources': [
-      #'meta-kms-test-utils.c',
-      #'meta-kms-test-utils.h',
-      'native-kms.c',
-    ],
-    'variants': [['', test_env_variables ]],
-  },
-  {
     'name': 'kms-render',
     'suite': 'backends/native/kms',
     'sources': [
       'meta-kms-test-utils.c',
       'meta-kms-test-utils.h',
       'native-kms-render.c',
+      wayland_test_utils,
+    ],
+    'variants': kms_test_variants,
+  },
+  {
+    'name': 'kms-direct-scanout',
+    'suite': 'backends/native/kms',
+    'sources': [
+      'meta-kms-test-utils.c',
+      'meta-kms-test-utils.h',
+      'native-kms-direct-scanout.c',
       wayland_test_utils,
     ],
     'variants': kms_test_variants,
@@ -905,6 +909,17 @@ wayland_test_cases = [
     ],
   },
   {
+    'name': 'wayland-color-representation',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-color-representation-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('color-representation'),
+    ],
+  },
+  {
     'name': 'wayland-drm-lease',
     'suite': 'wayland',
     'sources': [
@@ -961,11 +976,154 @@ wayland_test_cases = [
     ],
   },
   {
+    'name': 'wayland-buffer',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-buffer-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('buffer-transform'),
+      test_client_executables.get('single-pixel-buffer'),
+      test_client_executables.get('ycbcr'),
+      test_client_executables.get('shm-destroy-before-release'),
+    ],
+  },
+  {
+    'name': 'wayland-subsurface',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-subsurface-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('invalid-subsurfaces'),
+      test_client_executables.get('subsurface-corner-cases'),
+      test_client_executables.get('subsurface-parent-unmapped'),
+      test_client_executables.get('subsurface-remap-toplevel'),
+      test_client_executables.get('subsurface-reparenting'),
+    ],
+  },
+  {
+    'name': 'wayland-xdg-shell',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-xdg-shell-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client,
+      test_client_executables.get('xdg-apply-limits'),
+      test_client_executables.get('invalid-size-limits-on-map-client'),
+      test_client_executables.get('invalid-geometry'),
+      test_client_executables.get('invalid-xdg-shell-actions'),
+      test_client_executables.get('xdg-toplevel-bounds'),
+      test_client_executables.get('toplevel-reuse-surface'),
+      test_client_executables.get('toplevel-show-states'),
+    ],
+  },
+  {
+    'name': 'wayland-xdg-toplevel-suspended',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-xdg-toplevel-suspended-tests.c',
+      wayland_test_utils,
+    ],
+    'timeout': 120,
+    'depends': [
+      test_client_executables.get('xdg-toplevel-suspended'),
+    ],
+  },
+  {
+    'name': 'wayland-xdg-activation',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-xdg-activation-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('xdg-activation-no-serial'),
+      test_client_executables.get('xdg-activation-before-mapped'),
+    ],
+  },
+  {
+    'name': 'wayland-xdg-session-management',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-xdg-session-management-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('xdg-session-management'),
+      test_client_executables.get('xdg-session-management-replace'),
+      test_client_executables.get('xdg-session-management-restore'),
+    ],
+  },
+  {
+    'name': 'wayland-idle-inhibit',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-idle-inhibit-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('idle-inhibit'),
+    ],
+  },
+  {
+    'name': 'wayland-cursor',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-cursor-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('cursor-shape'),
+      test_client_executables.get('delayed-cursor'),
+    ],
+  },
+  {
+    'name': 'wayland-xdg-foreign',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-xdg-foreign-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('xdg-foreign'),
+    ],
+  },
+  {
+    'name': 'wayland-xdg-toplevel-tag',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-xdg-toplevel-tag-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('xdg-toplevel-tag'),
+    ],
+  },
+  {
+    'name': 'wayland-global-filter',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-global-filter-tests.c',
+      dummy_client_header,
+      dummy_server_header,
+      dummy_protocol_code,
+      wayland_test_utils,
+    ],
+  },
+  {
     'name': 'window-config',
     'suite': 'wayland',
     'sources': [
       'window-config-tests.c',
       wayland_test_utils,
+    ],
+    'depends': [
+      test_client,
     ],
   },
   {
@@ -975,6 +1133,9 @@ wayland_test_cases = [
       'external-constraint-tests.c',
       wayland_test_utils,
     ],
+    'depends': [
+      test_client,
+    ],
   },
   {
     'name': 'window-mapped-inhibit',
@@ -982,6 +1143,9 @@ wayland_test_cases = [
     'sources': [
       'window-mapped-inhibit-tests.c',
       wayland_test_utils,
+    ],
+    'depends': [
+      test_client,
     ],
   },
   {
@@ -996,46 +1160,15 @@ wayland_test_cases = [
     ],
   },
   {
-    'name': 'wayland-unit',
+    'name': 'dnd-tests',
     'suite': 'wayland',
-    'timeout': 300,
     'sources': [
-      'wayland-unit-tests.c',
-      dummy_client_header,
-      dummy_server_header,
-      dummy_protocol_code,
+      'dnd-tests.c',
       wayland_test_utils,
     ],
     'depends': [
-      test_client,
-      test_client_executables.get('buffer-transform'),
-      test_client_executables.get('cursor-shape'),
-      test_client_executables.get('dma-buf-scanout'),
-      test_client_executables.get('fractional-scale'),
-      test_client_executables.get('fullscreen'),
-      test_client_executables.get('idle-inhibit'),
-      test_client_executables.get('invalid-size-limits-on-map-client'),
-      test_client_executables.get('invalid-subsurfaces'),
-      test_client_executables.get('invalid-xdg-shell-actions'),
-      test_client_executables.get('invalid-geometry'),
-      test_client_executables.get('kms-cursor-hotplug-helper'),
-      test_client_executables.get('service-client'),
-      test_client_executables.get('shm-destroy-before-release'),
-      test_client_executables.get('single-pixel-buffer'),
-      test_client_executables.get('stable-rounding'),
-      test_client_executables.get('subsurface-corner-cases'),
-      test_client_executables.get('subsurface-parent-unmapped'),
-      test_client_executables.get('subsurface-remap-toplevel'),
-      test_client_executables.get('subsurface-reparenting'),
-      test_client_executables.get('xdg-activation-no-serial'),
-      test_client_executables.get('xdg-activation-before-mapped'),
-      test_client_executables.get('xdg-apply-limits'),
-      test_client_executables.get('xdg-foreign'),
-      test_client_executables.get('xdg-toplevel-bounds'),
-      test_client_executables.get('xdg-session-management'),
-      test_client_executables.get('xdg-session-management-replace'),
-      test_client_executables.get('xdg-toplevel-tag'),
-      test_client_executables.get('ycbcr'),
+      test_client_executables.get('dnd-order'),
+      test_client_executables.get('touch-dnd-same-surface'),
     ],
   },
 ]
@@ -1122,7 +1255,6 @@ foreach test_case: test_cases
 
   args = test_case.get('args', [])
 
-  message('test @0@ args: @1@'.format(test_case['name'], args))
   test(test_case['name'], test_executable,
     suite: ['core', 'mutter/' + test_case['suite']],
     args: args,
@@ -1156,6 +1288,7 @@ stacking_tests = [
   'restore-size',
   'unmaximize-new-size',
   'fullscreen-maximize',
+  'fullscreen-unmaximize',
   'unfullscreen-strut-change',
   'strut-changes',
   'restore-position',
@@ -1172,6 +1305,8 @@ stacking_tests = [
   'always-on-top-map-new-maximized',
   'always-on-top-map-new-partial',
   'focus-default-window-globally-active-input',
+  'focus-default-window-desktop-last-wayland',
+  'focus-default-window-desktop-last-x11',
   'workspace-unmanaging-window',
   'click-to-focus-and-raise',
   'workspace-only-on-primary-focus',
@@ -1181,6 +1316,7 @@ stacking_tests = [
   'sloppy-focus',
   'sloppy-focus-pointer-rest',
   'sloppy-focus-auto-raise',
+  'sloppy-focus-switch-with-keyboard',
   'sticky',
   'sticky-modals',
   'sticky-transients',
@@ -1200,9 +1336,11 @@ stacking_tests = [
   'auto-maximize-dialog',
   'drag-restore-maximized',
   'drag-maximized-to-monitor',
+  'drag-workarea-invalidation',
   'drag-then-unmaximize',
   'drag-cancel',
   'drag-restore-initial',
+  'drag-maximized-then-remaximize',
   'monitors-changed-position',
   'multi-monitor-placement',
   'unmaximize-placement',
@@ -1213,6 +1351,10 @@ stacking_tests = [
   'keyboard-resize',
   'move-to-smaller-monitor',
   'move-to-monitor-minimized',
+  'fullscreen-after-tiled',
+  'shake-loose-and-insta-maximize',
+  'move-maximized-to-monitor',
+  'barrier-race',
 ]
 
 foreach stacking_test: stacking_tests

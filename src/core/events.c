@@ -35,9 +35,7 @@
 #include "meta/meta-backend.h"
 #include "wayland/meta-wayland-private.h"
 
-#ifdef HAVE_NATIVE_BACKEND
 #include "backends/native/meta-backend-native.h"
-#endif
 
 #define IS_KEY_EVENT(et) ((et) == CLUTTER_KEY_PRESS || \
                           (et) == CLUTTER_KEY_RELEASE)
@@ -170,6 +168,10 @@ meta_display_handle_event (MetaDisplay        *display,
       meta_wayland_text_input_update (wayland_text_input, event))
     return CLUTTER_EVENT_STOP;
 
+  if (event_type == CLUTTER_MOTION &&
+      !clutter_event_get_device_tool (event))
+    meta_display_handle_sticky_mouse_focus_event (display, event);
+
   meta_wayland_compositor_update (wayland_compositor, event);
 
   if (event_type == CLUTTER_PAD_BUTTON_PRESS ||
@@ -220,6 +222,8 @@ meta_display_handle_event (MetaDisplay        *display,
   else
     {
       mapper = META_TABLET_ACTION_MAPPER (display->pad_action_mapper);
+      meta_tablet_action_mapper_handle_event (mapper, event);
+      mapper = META_TABLET_ACTION_MAPPER (display->tool_action_mapper);
       meta_tablet_action_mapper_handle_event (mapper, event);
     }
 

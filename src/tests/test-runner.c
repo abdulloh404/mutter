@@ -35,6 +35,7 @@
 #include "core/meta-workspace-manager-private.h"
 #include "core/window-private.h"
 #include "core/workspace-private.h"
+#include "meta/meta-enum-types.h"
 #include "meta-test/meta-context-test.h"
 #include "meta/util.h"
 #include "meta/window.h"
@@ -57,7 +58,6 @@ typedef struct {
   GHashTable *clients;
   MetaX11AlarmFilter *alarm_filter;
   MetaAsyncWaiter *waiter;
-  GString *warning_messages;
   GMainLoop *loop;
   gulong x11_display_opened_handler_id;
   GHashTable *virtual_monitors;
@@ -65,6 +65,11 @@ typedef struct {
   ClutterVirtualInputDevice *keyboard;
   GHashTable *cloned_windows;
   GHashTable *popups;
+
+  ClutterGrab *grab;
+  ClutterActor *overlay;
+
+  GHashTable *barriers;
 } TestCase;
 
 #define META_SIDE_TEST_CASE_NONE G_MAXINT32
@@ -140,6 +145,11 @@ test_case_new (MetaContext *context)
                                                   g_object_unref);
   monitor = meta_create_test_monitor (context, 800, 600, 60.0);
   g_hash_table_insert (test->virtual_monitors, g_strdup ("default"), monitor);
+
+  test->barriers = g_hash_table_new_full (g_str_hash,
+                                          g_str_equal,
+                                          g_free,
+                                          (GDestroyNotify) meta_barrier_destroy);
 
   return test;
 }
@@ -709,13 +719,14 @@ str_to_side (const char *str,
 }
 
 static gboolean
-test_case_add_strut (TestCase    *test,
-                     int          x,
-                     int          y,
-                     int          width,
-                     int          height,
-                     MetaSide     side,
-                     GError     **error)
+test_case_add_strut_common (TestCase    *test,
+                            int          x,
+                            int          y,
+                            int          width,
+                            int          height,
+                            MetaSide     side,
+                            gboolean     async,
+                            GError     **error)
 {
   MetaDisplay *display = meta_context_get_display (test->context);
   MetaWorkspaceManager *workspace_manager =
@@ -738,9 +749,24 @@ test_case_add_strut (TestCase    *test,
       meta_workspace_set_builtin_struts (workspace, struts);
     }
 
-  wait_for_signal_emission (display, "workareas-changed");
+  if (!async)
+    wait_for_signal_emission (display, "workareas-changed");
 
   return TRUE;
+}
+
+static gboolean
+test_case_add_strut (TestCase    *test,
+                     int          x,
+                     int          y,
+                     int          width,
+                     int          height,
+                     MetaSide     side,
+                     gboolean     async,
+                     GError     **error)
+{
+  return test_case_add_strut_common (test, x, y, width, height, side,
+                                     async, error);
 }
 
 static gboolean
@@ -1147,6 +1173,122 @@ point_copy (const graphene_point_t *point)
 }
 
 static gboolean
+parse_box (const char  *x1_str,
+           const char  *y1_str,
+           const char  *x2_str,
+           const char  *y2_str,
+           int         *x1,
+           int         *y1,
+           int         *x2,
+           int         *y2,
+           GError     **error)
+{
+  struct {
+    const char *string;
+    int *number_ptr;
+  } conversions[] = {
+    { x1_str, x1, },
+    { y1_str, y1, },
+    { x2_str, x2, },
+    { y2_str, y2, },
+  };
+  int i;
+
+  for (i = 0; i < G_N_ELEMENTS (conversions); i++)
+    {
+      int64_t number;
+
+      if (!g_ascii_string_to_signed (conversions[i].string,
+                                     10, 0, INT_MAX,
+                                     &number,
+                                     error))
+        return FALSE;
+
+      *conversions[i].number_ptr = number;
+    }
+
+  return TRUE;
+}
+
+static gboolean
+parse_barrier_directions (const char            *directions_string,
+                          MetaBarrierDirection  *out_directions,
+                          GError               **error)
+{
+  MetaBarrierDirection directions = 0;
+  g_auto (GStrv) direction_strings = NULL;
+  int i;
+
+  direction_strings = g_strsplit (directions_string, ",", -1);
+
+  for (i = 0; direction_strings[i]; i++)
+    {
+      const char *direction_string = direction_strings[i];
+
+      if (g_strcmp0 (direction_string, "+x") == 0)
+        {
+          directions |= META_BARRIER_DIRECTION_POSITIVE_X;
+        }
+      else if (g_strcmp0 (direction_string, "+y") == 0)
+        {
+          directions |= META_BARRIER_DIRECTION_POSITIVE_Y;
+        }
+      else if (g_strcmp0 (direction_string, "-x") == 0)
+        {
+          directions |= META_BARRIER_DIRECTION_NEGATIVE_X;
+        }
+      else if (g_strcmp0 (direction_string, "-y") == 0)
+        {
+          directions |= META_BARRIER_DIRECTION_NEGATIVE_Y;
+        }
+      else
+        {
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                       "Invalid barrier direction '%s'", direction_string);
+          return FALSE;
+        }
+    }
+
+  *out_directions = directions;
+  return TRUE;
+}
+
+static gboolean
+parse_barrier_flags (const char        *flags_string,
+                     MetaBarrierFlags  *out_flags,
+                     GError           **error)
+{
+  MetaBarrierFlags flags = META_BARRIER_FLAG_NONE;
+  g_auto (GStrv) flag_strings = NULL;
+  int i;
+
+  flag_strings = g_strsplit (flags_string, ",", -1);
+
+  for (i = 0; flag_strings[i]; i++)
+    {
+      const char *flag_string = flag_strings[i];
+
+      if (g_strcmp0 (flag_string, "none") == 0)
+        {
+          flags |= META_BARRIER_FLAG_NONE;
+        }
+      else if (g_strcmp0 (flag_string, "sticky") == 0)
+        {
+          flags |= META_BARRIER_FLAG_STICKY;
+        }
+      else
+        {
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                       "Invalid barrier flag '%s'", flag_string);
+          return FALSE;
+        }
+    }
+
+  *out_flags = flags;
+  return TRUE;
+}
+
+static gboolean
 test_case_do (TestCase    *test,
               const char  *filename,
               int          line_no,
@@ -1497,6 +1639,37 @@ test_case_do (TestCase    *test,
 
       meta_window_drag_end (window_drag);
     }
+  else if (strcmp (argv[0], "recompute_drag_position") == 0)
+    {
+      MetaTestClient *client;
+      const char *window_id;
+      MetaWindow *window;
+      MetaWindowDrag *window_drag;
+      MtkRectangle frame_rect;
+      int new_x, new_y;
+
+      if (argc != 2)
+        BAD_COMMAND ("usage: %s <client-id>/<window-id>", argv[0]);
+
+      if (!test_case_parse_window_id (test, argv[1], &client, &window_id, error))
+        return FALSE;
+
+      window = meta_test_client_find_window (client, window_id, error);
+      if (!window)
+        return FALSE;
+
+      window_drag =
+        meta_compositor_get_current_window_drag (window->display->compositor);
+      g_assert_nonnull (window_drag);
+      g_assert_true (meta_window_drag_get_window (window_drag) == window);
+
+      meta_window_get_frame_rect (window, &frame_rect);
+      meta_window_drag_calculate_window_position (window_drag,
+                                                  frame_rect.width,
+                                                  frame_rect.height,
+                                                  &new_x,
+                                                  &new_y);
+    }
   else if (strcmp (argv[0], "move") == 0)
     {
       MetaWindow *window;
@@ -1627,6 +1800,32 @@ test_case_do (TestCase    *test,
         }
 
       meta_window_set_maximize_flags (window, flags);
+    }
+  else if (strcmp (argv[0], "set_window_type") == 0)
+    {
+      g_autoptr (GTypeClass) window_type_class = NULL;
+      MetaWindow *window;
+      MetaTestClient *client;
+      const char *window_id;
+      GEnumValue *window_type_value;
+
+      if (argc != 3)
+        BAD_COMMAND ("usage: %s <client-id>/<window-id> <window-type-nick>", argv[0]);
+
+      if (!test_case_parse_window_id (test, argv[1], &client, &window_id, error))
+        return FALSE;
+
+      window = meta_test_client_find_window (client, window_id, error);
+      if (!window)
+        return FALSE;
+
+      window_type_class = g_type_class_ref (META_TYPE_WINDOW_TYPE);
+      window_type_value = g_enum_get_value_by_nick (G_ENUM_CLASS (window_type_class),
+                                                    argv[2]);
+      if (!window_type_value)
+        BAD_COMMAND ("Invalid window type nick '%s'", argv[2]);
+
+      meta_window_set_type (window, window_type_value->value);
     }
   else if (strcmp (argv[0], "hide") == 0 ||
            strcmp (argv[0], "activate") == 0 ||
@@ -1856,20 +2055,38 @@ test_case_do (TestCase    *test,
   else if (g_str_equal (argv[0], "add_strut") ||
            g_str_equal (argv[0], "set_strut"))
     {
-      if (argc < 6 || argc > 7)
+      gboolean is_set_strut;
+      gboolean async = FALSE;
+      const char *monitor_id = NULL;
+      int i;
+
+      if (argc < 6 || argc > 8)
         {
-          BAD_COMMAND ("usage: %s <x> <y> <width> <height> <side> [monitor-id]",
+          BAD_COMMAND ("usage: %s <x> <y> <width> <height> <side> [monitor-id] [async]",
                        argv[0]);
         }
 
-      MetaLogicalMonitor *logical_monitor;
-      const char *monitor_id = argc > 6 ? argv[6] : NULL;
+      for (i = 6; i < argc; i++)
+        {
+          if (g_str_equal (argv[i], "async"))
+            async = TRUE;
+          else if (!monitor_id)
+            monitor_id = argv[i];
+          else
+            {
+              BAD_COMMAND ("usage: %s <x> <y> <width> <height> <side> [monitor-id] [async]",
+                           argv[0]);
+            }
+        }
 
+      MetaLogicalMonitor *logical_monitor;
       logical_monitor = get_logical_monitor (test, monitor_id, error);
       if (!logical_monitor)
         return FALSE;
 
-      if (g_str_equal (argv[0], "set_strut"))
+      is_set_strut = g_str_equal (argv[0], "set_strut");
+
+      if (is_set_strut)
         {
           if (!test_case_clear_struts (test, META_SIDE_TEST_CASE_NONE, error))
             return FALSE;
@@ -1887,7 +2104,7 @@ test_case_do (TestCase    *test,
       if (!str_to_side (argv[5], &side))
         BAD_COMMAND ("Invalid side: %s", argv[5]);
 
-      if (!test_case_add_strut (test, x, y, width, height, side, error))
+      if (!test_case_add_strut (test, x, y, width, height, side, async, error))
         return FALSE;
     }
   else if (strcmp (argv[0], "clear_struts") == 0)
@@ -2714,6 +2931,19 @@ test_case_do (TestCase    *test,
             return FALSE;
         }
     }
+  else if (strcmp (argv[0], "move_cursor") == 0)
+    {
+      float dx = (float) atof (argv[1]);
+      float dy = (float) atof (argv[2]);
+
+      if (argc != 3)
+        BAD_COMMAND ("usage: %s <dx> <dy>", argv[0]);
+
+      clutter_virtual_input_device_notify_relative_motion (test->pointer,
+                                                           g_get_monotonic_time (),
+                                                           dx, dy);
+      meta_flush_input (test->context);
+    }
   else if (strcmp (argv[0], "click") == 0)
     {
       if (argc != 1)
@@ -3092,6 +3322,89 @@ test_case_do (TestCase    *test,
       if (!test_case_wait (test, error))
         return FALSE;
     }
+  else if (strcmp (argv[0], "map_overlay") == 0)
+    {
+      MetaBackend *backend = meta_context_get_backend (test->context);
+      ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+      ClutterActor *actor;
+
+      if (argc != 1)
+        BAD_COMMAND ("usage: %s", argv[0]);
+
+      if (test->overlay)
+        BAD_COMMAND ("Overlay already mapped");
+
+      actor = clutter_actor_new ();
+      g_object_bind_property (G_OBJECT (stage), "size",
+                              G_OBJECT (actor), "size",
+                              G_BINDING_SYNC_CREATE);
+      clutter_actor_set_reactive (actor, TRUE);
+      clutter_actor_insert_child_at_index (CLUTTER_ACTOR (stage), actor, -1);
+
+      test->grab = clutter_stage_grab (stage, actor);
+      test->overlay = actor;
+    }
+  else if (strcmp (argv[0], "unmap_overlay") == 0)
+    {
+      if (argc != 1)
+        BAD_COMMAND ("usage: %s", argv[0]);
+
+      if (!test->overlay)
+        BAD_COMMAND ("Overlay not mapped");
+
+      g_clear_pointer (&test->grab, clutter_grab_dismiss);
+      g_clear_pointer (&test->overlay, clutter_actor_destroy);
+    }
+  else if (strcmp (argv[0], "create_barrier") == 0)
+    {
+      MetaBackend *backend = meta_context_get_backend (test->context);
+      char *name;
+      int x1, y1, x2, y2;
+      MetaBarrierDirection directions;
+      MetaBarrierFlags flags = META_BARRIER_FLAG_NONE;
+      g_autoptr (MetaBarrier) barrier = NULL;
+
+      if (argc != 7 && argc != 8)
+        BAD_COMMAND ("usage: %s name x1 y1 x2 y2 directions [flags]", argv[0]);
+
+      name = argv[1];
+      if (g_hash_table_lookup (test->barriers, name))
+        BAD_COMMAND ("Barrier %s already created", name);
+
+      if (!parse_box (argv[2], argv[3], argv[4], argv[5],
+                     &x1, &y1, &x2, &y2,
+                     error))
+        return FALSE;
+
+      if (!parse_barrier_directions (argv[6], &directions, error))
+        return FALSE;
+
+      if (argc == 8)
+        {
+          if (parse_barrier_flags (argv[6], &flags, error))
+            return FALSE;
+        }
+
+      barrier = meta_barrier_new (backend, x1, y1, x2, y2,
+                                  directions, flags,
+                                  error);
+      if (!barrier)
+        return FALSE;
+
+      g_hash_table_insert (test->barriers, g_strdup (name), barrier);
+    }
+  else if (strcmp (argv[0], "destroy_barrier") == 0)
+    {
+      char *name;
+
+      if (argc != 2)
+        BAD_COMMAND ("usage: %s name", argv[0]);
+
+      name = argv[1];
+
+      if (!g_hash_table_remove (test->barriers, name))
+        BAD_COMMAND ("Barrier %s not found", name);
+    }
   else
     {
       BAD_COMMAND ("Unknown command %s", argv[0]);
@@ -3111,6 +3424,8 @@ test_case_destroy (TestCase *test,
   GHashTableIter iter;
   gpointer key, value;
   MetaDisplay *display;
+
+  g_clear_pointer (&test->overlay, clutter_actor_destroy);
 
   if (test->cloned_windows)
     {
@@ -3151,6 +3466,7 @@ test_case_destroy (TestCase *test,
   g_object_unref (test->pointer);
   g_object_unref (test->keyboard);
   g_clear_pointer (&test->popups, g_hash_table_unref);
+  g_hash_table_unref (test->barriers);
   g_main_loop_unref (test->loop);
   g_free (test);
 

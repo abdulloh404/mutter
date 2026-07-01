@@ -441,8 +441,7 @@ meta_rectangle_get_minimal_spanning_set_for_region (
       MetaStrut *strut = (MetaStrut*)strut_iter->data;
       MtkRectangle *strut_rect = &strut->rect;
 
-      tmp_list = ret;
-      ret = NULL;
+      tmp_list = g_steal_pointer (&ret);
       rect_iter = tmp_list;
       while (rect_iter)
         {
@@ -505,26 +504,6 @@ meta_rectangle_get_minimal_spanning_set_for_region (
   ret = merge_spanning_rects_in_region (ret);
 
   return ret;
-}
-
-/**
- * meta_rectangle_expand_region: (skip)
- *
- */
-GList*
-meta_rectangle_expand_region (GList     *region,
-                              const int  left_expand,
-                              const int  right_expand,
-                              const int  top_expand,
-                              const int  bottom_expand)
-{
-  return meta_rectangle_expand_region_conditionally (region,
-                                                     left_expand,
-                                                     right_expand,
-                                                     top_expand,
-                                                     bottom_expand,
-                                                     0,
-                                                     0);
 }
 
 /**

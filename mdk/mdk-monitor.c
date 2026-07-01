@@ -30,6 +30,7 @@
 #include "mdk-session.h"
 #include "mdk-stream.h"
 #include "mdk-touch.h"
+#include "mdk-utils.h"
 
 #define BUTTON_BASE (BTN_LEFT - 1)
 
@@ -38,6 +39,7 @@ enum
   PROP_0,
 
   PROP_IS_RESIZABLE,
+  PROP_DEFAULT_SIZE,
 
   N_PROPS
 };
@@ -59,6 +61,8 @@ struct _MdkMonitor
   gboolean emulated_touch_down;
 
   gboolean is_resizable;
+
+  MdkSize *default_size;
 };
 
 G_DEFINE_FINAL_TYPE (MdkMonitor, mdk_monitor, GTK_TYPE_WIDGET)
@@ -602,9 +606,16 @@ init_stream (MdkMonitor *monitor)
   scale = gdk_surface_get_scale (surface);
 
   if (monitor->is_resizable)
-    monitor->stream = mdk_stream_new_resizable (session, scale, &error);
+    {
+      monitor->stream = mdk_stream_new_resizable (session,
+                                                  scale,
+                                                  monitor->default_size,
+                                                  &error);
+    }
   else
-    monitor->stream = mdk_stream_new_with_modes (session, scale, &error);
+    {
+      monitor->stream = mdk_stream_new_with_modes (session, scale, &error);
+    }
 
   if (!monitor->stream)
     {
@@ -754,6 +765,9 @@ mdk_monitor_set_property (GObject      *object,
           }
         break;
       }
+    case PROP_DEFAULT_SIZE:
+      monitor->default_size = g_value_dup_boxed (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -773,10 +787,30 @@ mdk_monitor_get_property (GObject    *object,
     case PROP_IS_RESIZABLE:
       g_value_set_boolean (value, monitor->is_resizable);
       break;
+    case PROP_DEFAULT_SIZE:
+      g_value_set_boxed (value, monitor->default_size);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
     }
+}
+
+static void
+mdk_monitor_unrealize (GtkWidget *widget)
+{
+  MdkMonitor *monitor = MDK_MONITOR (widget);
+  GtkNative *native = gtk_widget_get_native (GTK_WIDGET (monitor));
+  GdkSurface *surface = gtk_native_get_surface (native);
+
+  g_clear_signal_handler (&monitor->invalidate_size_handler_id,
+                          monitor->stream);
+  g_clear_object (&monitor->stream);
+
+  g_clear_signal_handler (&monitor->surface_scale_changed_handler_id,
+                          surface);
+
+  GTK_WIDGET_CLASS (mdk_monitor_parent_class)->unrealize (widget);
 }
 
 static void
@@ -788,30 +822,12 @@ mdk_monitor_dispose (GObject *object)
 }
 
 static void
-mdk_monitor_finalize (GObject *object)
-{
-  MdkMonitor *monitor = MDK_MONITOR (object);
-  GtkNative *native = gtk_widget_get_native (GTK_WIDGET (monitor));
-  GdkSurface *surface = gtk_native_get_surface (native);
-
-  g_clear_signal_handler (&monitor->invalidate_size_handler_id,
-                          monitor->stream);
-  g_clear_object (&monitor->stream);
-
-  g_clear_signal_handler (&monitor->surface_scale_changed_handler_id,
-                          surface);
-
-  G_OBJECT_CLASS (mdk_monitor_parent_class)->finalize (object);
-}
-
-static void
 mdk_monitor_class_init (MdkMonitorClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
   GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
 
   object_class->dispose = mdk_monitor_dispose;
-  object_class->finalize = mdk_monitor_finalize;
   object_class->set_property = mdk_monitor_set_property;
   object_class->get_property = mdk_monitor_get_property;
 
@@ -820,6 +836,7 @@ mdk_monitor_class_init (MdkMonitorClass *klass)
   widget_class->unmap = mdk_monitor_unmap;
   widget_class->measure = mdk_monitor_measure;
   widget_class->size_allocate = mdk_monitor_size_allocate;
+  widget_class->unrealize = mdk_monitor_unrealize;
 
   gtk_widget_class_set_template_from_resource (widget_class,
                                                "/ui/mdk-monitor.ui");
@@ -829,6 +846,12 @@ mdk_monitor_class_init (MdkMonitorClass *klass)
                           FALSE,
                           G_PARAM_READWRITE |
                           G_PARAM_STATIC_STRINGS);
+  obj_props[PROP_DEFAULT_SIZE] =
+    g_param_spec_boxed ("default-size", NULL, NULL,
+                        MDK_TYPE_SIZE,
+                        G_PARAM_CONSTRUCT_ONLY |
+                        G_PARAM_READWRITE |
+                        G_PARAM_STATIC_STRINGS);
   g_object_class_install_properties (object_class, N_PROPS, obj_props);
 
   gtk_widget_class_bind_template_child (widget_class, MdkMonitor, box);
@@ -887,11 +910,14 @@ mdk_monitor_init (MdkMonitor *monitor)
 }
 
 MdkMonitor *
-mdk_monitor_new (MdkContext *context)
+mdk_monitor_new (MdkContext *context,
+                 MdkSize    *default_size)
 {
   MdkMonitor *monitor;
 
-  monitor = g_object_new (MDK_TYPE_MONITOR, NULL);
+  monitor = g_object_new (MDK_TYPE_MONITOR,
+                          "default-size", default_size,
+                          NULL);
   monitor->context = context;
 
   update_cursor (monitor);
@@ -907,10 +933,4 @@ mdk_monitor_new (MdkContext *context)
                           G_BINDING_INVERT_BOOLEAN);
 
   return monitor;
-}
-
-MdkStream *
-mdk_monitor_get_stream (MdkMonitor *monitor)
-{
-  return monitor->stream;
 }

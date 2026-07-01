@@ -130,7 +130,7 @@ META_EXPORT
 void meta_wait_for_monitors_changed (MetaContext *context);
 
 META_EXPORT
-void meta_wait_for_paint (MetaContext *context);
+void meta_wait_for_presented (MetaContext *context);
 
 META_EXPORT
 void meta_wait_for_update (MetaContext *context);
@@ -166,7 +166,13 @@ void meta_wait_for_cursor_change (MetaContext   *context,
                                   ClutterCursor *initial_cursor);
 
 META_EXPORT
+void meta_wait_for_window_cursor (MetaContext *context);
+
+META_EXPORT
 void meta_wait_for_effects (MetaWindow *window);
+
+META_EXPORT
+void meta_wait_for_paint (ClutterStage *stage);
 
 META_EXPORT
 void meta_wait_wayland_window_reconfigure (MetaWindow *window);

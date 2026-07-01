@@ -66,7 +66,6 @@ typedef enum _CoglTextureSourceType {
   COGL_TEXTURE_SOURCE_TYPE_SIZE = 1,
   COGL_TEXTURE_SOURCE_TYPE_BITMAP,
   COGL_TEXTURE_SOURCE_TYPE_EGL_IMAGE,
-  COGL_TEXTURE_SOURCE_TYPE_EGL_IMAGE_EXTERNAL
 } CoglTextureSourceType;
 
 typedef struct _CoglTextureLoader
@@ -76,13 +75,11 @@ typedef struct _CoglTextureLoader
     struct {
       int width;
       int height;
-      int depth; /* for 3d textures */
       CoglPixelFormat format;
     } sized;
     struct {
       CoglBitmap *bitmap;
       int height; /* for 3d textures */
-      int depth; /* for 3d textures */
     } bitmap;
 #if defined (HAVE_EGL) && defined (EGL_KHR_image_base)
     struct {
@@ -93,18 +90,9 @@ typedef struct _CoglTextureLoader
       CoglEglImageFlags flags;
     } egl_image;
 #endif
-#if defined (HAVE_EGL)
     struct {
       int width;
       int height;
-      CoglTexture2DEGLImageExternalAlloc alloc;
-      CoglPixelFormat format;
-    } egl_image_external;
-#endif
-    struct {
-      int width;
-      int height;
-      unsigned int gl_handle;
       CoglPixelFormat format;
     } gl_foreign;
   } src;
