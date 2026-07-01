@@ -68,10 +68,10 @@ index 182b22c..15e52f2 100644
 +gboolean meta_keyboard_a11y_process_mouse_event_in_impl (MetaKeyboardA11y  *keyboard_a11y,
 +                                                         ClutterEvent      *event);
 diff --git a/src/backends/native/meta-seat-impl.c b/src/backends/native/meta-seat-impl.c
-index 2376682..d13be4f 100644
+index 70d4fb5..962906b 100644
 --- a/src/backends/native/meta-seat-impl.c
 +++ b/src/backends/native/meta-seat-impl.c
-@@ -1003,6 +1003,7 @@ meta_seat_impl_notify_button_in_impl (MetaSeatImpl       *seat_impl,
+@@ -1012,6 +1012,7 @@ meta_seat_impl_notify_button_in_impl (MetaSeatImpl       *seat_impl,
        CLUTTER_BUTTON4_MASK, CLUTTER_BUTTON5_MASK, 0, 0, 0
      };
    int button_count;
@@ -79,7 +79,7 @@ index 2376682..d13be4f 100644
  
    /* Drop any repeated button press (for example from virtual devices. */
    button_count = update_button_count (seat_impl, evdev_button, state);
-@@ -1099,7 +1100,27 @@ meta_seat_impl_notify_button_in_impl (MetaSeatImpl       *seat_impl,
+@@ -1108,7 +1109,27 @@ meta_seat_impl_notify_button_in_impl (MetaSeatImpl       *seat_impl,
                                evdev_button,
                                NULL);
  

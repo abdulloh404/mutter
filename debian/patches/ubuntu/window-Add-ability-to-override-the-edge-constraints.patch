@@ -59,10 +59,10 @@ index 0000000..ee5b2f4
 +                                  MetaWindowConstraint  right,
 +                                  MetaWindowConstraint  bottom);
 diff --git a/src/core/window-private.h b/src/core/window-private.h
-index 75b8807..0621cb0 100644
+index 4c8fd63..3065c3b 100644
 --- a/src/core/window-private.h
 +++ b/src/core/window-private.h
-@@ -286,6 +286,13 @@ struct _MetaWindow
+@@ -283,6 +283,13 @@ struct _MetaWindow
      MetaEdgeConstraint left;
    } edge_constraints;
  
@@ -77,7 +77,7 @@ index 75b8807..0621cb0 100644
  
    /* Area to cover when in fullscreen mode.  If _NET_WM_FULLSCREEN_MONITORS has
 diff --git a/src/core/window.c b/src/core/window.c
-index 545b874..e2c85a2 100644
+index ede4991..39527eb 100644
 --- a/src/core/window.c
 +++ b/src/core/window.c
 @@ -72,6 +72,7 @@
@@ -147,10 +147,10 @@ index 545b874..e2c85a2 100644
  
  gboolean
 diff --git a/src/meson.build b/src/meson.build
-index 22d0188..8d1bc1d 100644
+index c097e89..427f228 100644
 --- a/src/meson.build
 +++ b/src/meson.build
-@@ -1232,7 +1232,8 @@ if have_introspection
+@@ -1186,7 +1186,8 @@ if have_introspection
      sources: [
        mutter_enum_types[1],
        mutter_introspected_sources,

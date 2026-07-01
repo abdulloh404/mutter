@@ -12,6 +12,6 @@ ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
 ubuntu/clutter-frame-clock-Don-t-skip-the-next-frame.patch
 ubuntu/clutter-Expose-getter-for-global-cursor.patch
 ubuntu/clutter-sprite-Use-overridden-global-cursor-in-invalidate.patch
-ubuntu/wayland-Do-not-track-overridden-cursor.patch
+#ubuntu/wayland-Do-not-track-overridden-cursor.patch
 ubuntu/wayland-popup-Track-wayland-cursor-through-input-only-act.patch
 ubuntu/clutter-text-Add-a-new-ellipsize-line-property.patch

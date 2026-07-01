@@ -23,10 +23,10 @@ Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4816
  1 file changed, 6 deletions(-)
 
 diff --git a/src/core/keybindings.c b/src/core/keybindings.c
-index 870c86e..6d5a30d 100644
+index aa0ff5d..8a36247 100644
 --- a/src/core/keybindings.c
 +++ b/src/core/keybindings.c
-@@ -612,12 +612,6 @@ index_binding (MetaKeyBindingManager *keys,
+@@ -610,12 +610,6 @@ index_binding (MetaKeyBindingManager *keys,
             * over non-first ones. */
            if (i > 0)
              continue;

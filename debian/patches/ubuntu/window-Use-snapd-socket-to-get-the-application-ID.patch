@@ -28,10 +28,10 @@ in fact be reduced but we accept a longer time just in case
  6 files changed, 310 insertions(+), 8 deletions(-)
 
 diff --git a/config.h.meson b/config.h.meson
-index 4d72f9e..65794f2 100644
+index 40faec6..9198d85 100644
 --- a/config.h.meson
 +++ b/config.h.meson
-@@ -64,6 +64,9 @@
+@@ -49,6 +49,9 @@
  /* Defined if gnome-desktop is enabled */
  #mesondefine HAVE_GNOME_DESKTOP
  
@@ -42,12 +42,12 @@ index 4d72f9e..65794f2 100644
  #mesondefine HAVE_SOUND_PLAYER
  
 diff --git a/meson.build b/meson.build
-index a477461..14fb130 100644
+index 5d7f43f..f8211eb 100644
 --- a/meson.build
 +++ b/meson.build
-@@ -279,6 +279,15 @@ if have_native_backend
-   endif
+@@ -260,6 +260,15 @@ if not have_gles2
  endif
+ 
  
 +is_ubuntu = run_command(
 +  'grep', '-F', 'NAME="Ubuntu"', '/etc/os-release', check: false).returncode() == 0
@@ -61,7 +61,7 @@ index a477461..14fb130 100644
  have_drm_plane_size_hint = cc.has_type('struct drm_plane_size_hint',
                                          dependencies: libdrm_dep,
                                          prefix: '#include <drm_mode.h>')
-@@ -580,6 +589,7 @@ cdata.set('HAVE_XKBCOMMON_KANA_COMPOSE_LEDS',
+@@ -535,6 +544,7 @@ cdata.set('HAVE_XKBCOMMON_KANA_COMPOSE_LEDS',
    xkbcommon_dep.version().version_compare('>= 1.8.0'))
  cdata.set('HAVE_EIS_EVENT_REF',
    libeis_dep.version().version_compare('>= 1.5.0'))
@@ -69,7 +69,7 @@ index a477461..14fb130 100644
  
  if have_xwayland
    xkb_base = xkeyboard_config_dep.get_variable('xkb_base')
-@@ -761,6 +771,7 @@ summary('Startup notification', have_startup_notification, section: 'Options')
+@@ -712,6 +722,7 @@ summary('Startup notification', have_startup_notification, section: 'Options')
  summary('Introspection', have_introspection, section: 'Options')
  summary('Documentation', have_documentation, section: 'Options')
  summary('Profiler', have_profiler, section: 'Options')
@@ -78,7 +78,7 @@ index a477461..14fb130 100644
  summary('Xwayland listenfd', have_xwayland_listenfd, section: 'Options')
  summary('Xwayland terminate delay', have_xwayland_terminate_delay, section: 'Options')
 diff --git a/src/core/display-private.h b/src/core/display-private.h
-index 003bbfc..27366a1 100644
+index 9460158..d79dcee 100644
 --- a/src/core/display-private.h
 +++ b/src/core/display-private.h
 @@ -24,6 +24,11 @@
@@ -93,7 +93,7 @@ index 003bbfc..27366a1 100644
  #include "meta/display.h"
  
  #include <glib.h>
-@@ -156,6 +161,10 @@ struct _MetaDisplay
+@@ -152,6 +157,10 @@ struct _MetaDisplay
    gchar *saved_clipboard_mimetype;
    MetaSelection *selection;
    GCancellable *saved_clipboard_cancellable;
@@ -105,7 +105,7 @@ index 003bbfc..27366a1 100644
  
  struct _MetaDisplayClass
 diff --git a/src/core/display.c b/src/core/display.c
-index 273a583..dd75585 100644
+index 6cb829f..51ab809 100644
 --- a/src/core/display.c
 +++ b/src/core/display.c
 @@ -34,6 +34,12 @@
@@ -121,7 +121,7 @@ index 273a583..dd75585 100644
  #include "backends/meta-backend-private.h"
  #include "backends/meta-cursor-xcursor.h"
  #include "backends/meta-cursor-tracker-private.h"
-@@ -901,6 +907,15 @@ meta_display_new (MetaContext  *context,
+@@ -904,6 +910,15 @@ meta_display_new (MetaContext  *context,
  
    display->sound_player = g_object_new (META_TYPE_SOUND_PLAYER, NULL);
  
@@ -137,7 +137,7 @@ index 273a583..dd75585 100644
    /* Done opening new display */
    display->display_opening = FALSE;
  
-@@ -1075,6 +1090,7 @@ meta_display_close (MetaDisplay *display,
+@@ -1078,6 +1093,7 @@ meta_display_close (MetaDisplay *display,
    g_clear_object (&display->startup_notification);
    g_clear_object (&display->workspace_manager);
    g_clear_object (&display->sound_player);
@@ -146,7 +146,7 @@ index 273a583..dd75585 100644
    meta_clipboard_manager_shutdown (display);
    g_clear_object (&display->selection);
 diff --git a/src/core/window.c b/src/core/window.c
-index e2c85a2..bca6afd 100644
+index 39527eb..6b65227 100644
 --- a/src/core/window.c
 +++ b/src/core/window.c
 @@ -65,6 +65,11 @@
@@ -161,7 +161,7 @@ index e2c85a2..bca6afd 100644
  #include "backends/meta-backend-private.h"
  #include "backends/meta-logical-monitor-private.h"
  #include "cogl/cogl.h"
-@@ -989,16 +994,237 @@ meta_window_update_flatpak_id (MetaWindow *window,
+@@ -987,16 +992,237 @@ meta_window_update_flatpak_id (MetaWindow *window,
    return TRUE;
  }
  
@@ -401,7 +401,7 @@ index e2c85a2..bca6afd 100644
  
    g_return_val_if_fail (pid != 0, FALSE);
    g_return_val_if_fail (window->sandboxed_app_id == NULL, FALSE);
-@@ -1025,17 +1251,53 @@ meta_window_update_snap_id (MetaWindow *window,
+@@ -1023,17 +1249,53 @@ meta_window_update_snap_id (MetaWindow *window,
    if (contents_end)
      security_label_contents_size = contents_end - contents_start;
  
@@ -462,7 +462,7 @@ index e2c85a2..bca6afd 100644
  }
  
 diff --git a/src/meson.build b/src/meson.build
-index 8d1bc1d..04aef85 100644
+index 427f228..4ae59c5 100644
 --- a/src/meson.build
 +++ b/src/meson.build
 @@ -25,6 +25,7 @@ mutter_pkg_private_deps = [

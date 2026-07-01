@@ -14,10 +14,10 @@ Bug-Ubuntu: https://launchpad.net/bugs/2148049
  5 files changed, 36 insertions(+), 3 deletions(-)
 
 diff --git a/clutter/clutter/clutter-backend-private.h b/clutter/clutter/clutter-backend-private.h
-index f0ec62e..c85d4d3 100644
+index 75c7d10..31b6697 100644
 --- a/clutter/clutter/clutter-backend-private.h
 +++ b/clutter/clutter/clutter-backend-private.h
-@@ -107,6 +107,8 @@ struct _ClutterBackendClass
+@@ -110,6 +110,8 @@ struct _ClutterBackendClass
    ClutterCursor * (* get_cursor) (ClutterBackend    *backend,
                                    ClutterCursorType  cursor_type);
  
@@ -26,7 +26,7 @@ index f0ec62e..c85d4d3 100644
    /* signals */
    void (* resolution_changed) (ClutterBackend *backend);
  };
-@@ -137,6 +139,9 @@ CLUTTER_EXPORT
+@@ -140,6 +142,9 @@ CLUTTER_EXPORT
  ClutterCursor * clutter_backend_get_cursor (ClutterBackend    *backend,
                                              ClutterCursorType  cursor_type);
  
@@ -37,10 +37,10 @@ index f0ec62e..c85d4d3 100644
  void clutter_backend_destroy (ClutterBackend *backend);
  
 diff --git a/clutter/clutter/clutter-backend.c b/clutter/clutter/clutter-backend.c
-index 23fef7f..b9f47b2 100644
+index dc6c4da..a42943e 100644
 --- a/clutter/clutter/clutter-backend.c
 +++ b/clutter/clutter/clutter-backend.c
-@@ -665,3 +665,12 @@ clutter_backend_get_cursor (ClutterBackend    *backend,
+@@ -656,3 +656,12 @@ clutter_backend_get_cursor (ClutterBackend    *backend,
  
    return CLUTTER_BACKEND_GET_CLASS (backend)->get_cursor (backend, cursor_type);
  }
@@ -54,20 +54,20 @@ index 23fef7f..b9f47b2 100644
 +  return CLUTTER_BACKEND_GET_CLASS (backend)->get_global_cursor_type (backend);
 +}
 diff --git a/src/backends/meta-backend-private.h b/src/backends/meta-backend-private.h
-index e95e985..2603225 100644
+index 9997eff..6d54816 100644
 --- a/src/backends/meta-backend-private.h
 +++ b/src/backends/meta-backend-private.h
-@@ -246,3 +246,5 @@ uint32_t meta_evdev_tool_button_to_clutter (uint32_t evdev_button);
+@@ -243,3 +243,5 @@ uint32_t meta_evdev_tool_button_to_clutter (uint32_t evdev_button);
  
  ClutterCursor * meta_backend_get_cursor (MetaBackend       *backend,
                                           ClutterCursorType  cursor_type);
 +
 +ClutterCursorType meta_backend_get_global_cursor_type (MetaBackend *backend);
 diff --git a/src/backends/meta-backend.c b/src/backends/meta-backend.c
-index 4eeb6ad..9e9ece8 100644
+index 709280d..af776a3 100644
 --- a/src/backends/meta-backend.c
 +++ b/src/backends/meta-backend.c
-@@ -2168,12 +2168,19 @@ meta_backend_get_cursor (MetaBackend       *backend,
+@@ -2150,12 +2150,19 @@ meta_backend_get_cursor (MetaBackend       *backend,
                           ClutterCursorType  cursor_type)
  {
    MetaCursorTracker *cursor_tracker = meta_backend_get_cursor_tracker (backend);
@@ -91,10 +91,10 @@ index 4eeb6ad..9e9ece8 100644
 +  return global_cursor;
 +}
 diff --git a/src/backends/native/meta-clutter-backend-native.c b/src/backends/native/meta-clutter-backend-native.c
-index 468a435..01baf1c 100644
+index eca5858..d77c182 100644
 --- a/src/backends/native/meta-clutter-backend-native.c
 +++ b/src/backends/native/meta-clutter-backend-native.c
-@@ -332,6 +332,15 @@ meta_clutter_backend_native_get_cursor (ClutterBackend    *clutter_backend,
+@@ -350,6 +350,15 @@ meta_clutter_backend_native_get_cursor (ClutterBackend    *clutter_backend,
    return meta_backend_get_cursor (clutter_backend_native->backend, cursor_type);
  }
  
@@ -110,7 +110,7 @@ index 468a435..01baf1c 100644
  static void
  meta_clutter_backend_native_constructed (GObject *object)
  {
-@@ -386,6 +395,7 @@ meta_clutter_backend_native_class_init (MetaClutterBackendNativeClass *klass)
+@@ -406,6 +415,7 @@ meta_clutter_backend_native_class_init (MetaClutterBackendNativeClass *klass)
    clutter_backend_class->foreach_sprite = meta_clutter_backend_native_foreach_sprite;
    clutter_backend_class->get_key_focus = meta_clutter_backend_native_get_key_focus;
    clutter_backend_class->get_cursor = meta_clutter_backend_native_get_cursor;
