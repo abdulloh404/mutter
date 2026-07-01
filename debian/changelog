@@ -7,8 +7,18 @@ mutter (51~alpha-0ubuntu1) UNRELEASED; urgency=medium
     - Udev is no longer optional.
     - Bump wayland-protocols requirement to 1.48.
   * Drop upstreamed patches:
+    - backends-color-device-Reuse-already-known-devices-for-equ.patch
+    - backends-color-device-Split-out-the-color-device-setup.patch
+    - backends-monitor-manager-Update-the-logical-monitor-takin.patch
+    - gdctl-Do-not-crash-if-backlight-property-is-not-available.patch
+    - tests-dbusmock-templates-colord-Raise-AlreadyExists-when-.patch
+    - tests-dbusrunner-Use-sh-to-launch-umockdev-wrapper.patch
     - wayland-Drop-semi-temporary-variable.patch
     - wayland-Only-schedule-a-single-cursor-location-update.patch
+    - wayland-seat-Track-current-touch-surface.patch
+    - wayland-touch-Expose-the-current-touch-surface.patch
+    - wayland-touch-Rename-fields-and-functions-for-clarity.patch
+    - ubuntu/workspace-De-prioritize-focusing-desktop-windows.patch
   * Refresh patches:
     - workarounds/Mark-several-additional-tests-as-flaky.patch
     - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
