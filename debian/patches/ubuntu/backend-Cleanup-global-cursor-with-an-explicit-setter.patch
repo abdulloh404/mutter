@@ -1,0 +1,161 @@
+From: Alessandro Astone <alessandro.astone@canonical.com>
+Date: Tue, 26 May 2026 15:59:38 +0200
+Subject: backend: Cleanup global cursor with an explicit setter
+
+There is no use for the g_signal_accumulator_first_wins "override-cursor"
+signal, so we can clean this up with an explicit setter in the backend instead.
+
+Forwarded: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5023
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/4726
+Bug-Ubuntu: https://launchpad.net/bugs/2148049
+---
+ src/backends/meta-backend-private.h |  3 +++
+ src/backends/meta-backend.c         | 27 +++++++++++++++++----------
+ src/compositor/compositor.c         | 27 +++++----------------------
+ 3 files changed, 25 insertions(+), 32 deletions(-)
+
+diff --git a/src/backends/meta-backend-private.h b/src/backends/meta-backend-private.h
+index 6d54816..4e3d111 100644
+--- a/src/backends/meta-backend-private.h
++++ b/src/backends/meta-backend-private.h
+@@ -245,3 +245,6 @@ ClutterCursor * meta_backend_get_cursor (MetaBackend       *backend,
+                                          ClutterCursorType  cursor_type);
+ 
+ ClutterCursorType meta_backend_get_global_cursor_type (MetaBackend *backend);
++
++gboolean meta_backend_set_global_cursor_type (MetaBackend       *backend,
++                                              ClutterCursorType  cursor_type);
+diff --git a/src/backends/meta-backend.c b/src/backends/meta-backend.c
+index eaf03ee..3bbd3c2 100644
+--- a/src/backends/meta-backend.c
++++ b/src/backends/meta-backend.c
+@@ -112,7 +112,6 @@ enum
+   LID_IS_CLOSED_CHANGED,
+   GPU_ADDED,
+   PREPARE_SHUTDOWN,
+-  OVERRIDE_CURSOR,
+   RESET_KEYMAP_DESCRIPTION,
+   RESET_KEYMAP_LAYOUT_INDEX,
+ 
+@@ -198,6 +197,7 @@ struct _MetaBackendPrivate
+ 
+   MetaRenderdoc *renderdoc;
+ 
++  ClutterCursorType global_cursor;
+   gboolean cursor_visible;
+ };
+ typedef struct _MetaBackendPrivate MetaBackendPrivate;
+@@ -873,12 +873,6 @@ meta_backend_class_init (MetaBackendClass *klass)
+                   0,
+                   NULL, NULL, NULL,
+                   G_TYPE_NONE, 0);
+-  signals[OVERRIDE_CURSOR] =
+-    g_signal_new ("override-cursor",
+-                  G_TYPE_FROM_CLASS (klass),
+-                  G_SIGNAL_RUN_LAST, 0,
+-                  g_signal_accumulator_first_wins, NULL, NULL,
+-                  CLUTTER_TYPE_CURSOR_TYPE, 0);
+   signals[RESET_KEYMAP_DESCRIPTION] =
+     g_signal_new ("reset-keymap-description",
+                   G_TYPE_FROM_CLASS (klass),
+@@ -1415,6 +1409,7 @@ meta_backend_init (MetaBackend *backend)
+ {
+   MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+ 
++  priv->global_cursor = CLUTTER_CURSOR_INHERIT;
+   priv->cursor_visible = TRUE;
+ }
+ 
+@@ -2157,8 +2152,20 @@ meta_backend_get_cursor (MetaBackend       *backend,
+ ClutterCursorType
+ meta_backend_get_global_cursor_type (MetaBackend *backend)
+ {
+-  ClutterCursorType global_cursor = CLUTTER_CURSOR_INHERIT;
++  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+ 
+-  g_signal_emit (backend, signals[OVERRIDE_CURSOR], 0, &global_cursor);
+-  return global_cursor;
++  return priv->global_cursor;
+ }
++
++gboolean
++meta_backend_set_global_cursor_type (MetaBackend       *backend,
++                                     ClutterCursorType  cursor_type)
++{
++  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
++
++  if (priv->global_cursor == cursor_type)
++    return FALSE;
++
++  priv->global_cursor = cursor_type;
++  return TRUE;
++}
+\ No newline at end of file
+diff --git a/src/compositor/compositor.c b/src/compositor/compositor.c
+index 240b982..1ad8bf6 100644
+--- a/src/compositor/compositor.c
++++ b/src/compositor/compositor.c
+@@ -108,8 +108,6 @@ typedef struct _MetaCompositorPrivate
+   gulong monitors_changed_internal_id;
+ 
+ 
+-  ClutterCursorType global_cursor;
+-
+   ClutterActor *window_group;
+   ClutterActor *top_window_group;
+   ClutterActor *feedback_group;
+@@ -1088,13 +1086,13 @@ meta_compositor_set_global_cursor (MetaCompositor    *compositor,
+   MetaCompositorPrivate *priv =
+     meta_compositor_get_instance_private (compositor);
+   MetaBackend *backend = priv->backend;
+-  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+ 
+-  if (priv->global_cursor == cursor_type)
+-    return;
++  if (meta_backend_set_global_cursor_type (backend, cursor_type))
++    {
++      ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+ 
+-  priv->global_cursor = cursor_type;
+-  clutter_stage_foreach_sprite (stage, invalidate_cursor_cb, compositor);
++      clutter_stage_foreach_sprite (stage, invalidate_cursor_cb, compositor);
++    }
+ }
+ 
+ static void
+@@ -1119,15 +1117,6 @@ on_startup_notification_changed (MetaCompositor *compositor)
+   meta_compositor_update_global_cursor (compositor);
+ }
+ 
+-static ClutterCursorType
+-on_override_cursor (MetaCompositor *compositor)
+-{
+-  MetaCompositorPrivate *priv =
+-    meta_compositor_get_instance_private (compositor);
+-
+-  return priv->global_cursor;
+-}
+-
+ static void
+ meta_compositor_set_property (GObject      *object,
+                               guint         prop_id,
+@@ -1226,9 +1215,6 @@ meta_compositor_constructed (GObject *object)
+   g_signal_connect_swapped (priv->display->startup_notification, "changed",
+                             G_CALLBACK (on_startup_notification_changed),
+                             object);
+-
+-  g_signal_connect_swapped (priv->backend, "override-cursor",
+-                            G_CALLBACK (on_override_cursor), object);
+ }
+ 
+ static void
+@@ -1242,9 +1228,6 @@ meta_compositor_dispose (GObject *object)
+   g_signal_handlers_disconnect_by_func (priv->display->startup_notification,
+                                         on_startup_notification_changed,
+                                         object);
+-  g_signal_handlers_disconnect_by_func (priv->backend,
+-                                        on_override_cursor,
+-                                        object);
+ 
+   g_clear_object (&priv->laters);
+ 

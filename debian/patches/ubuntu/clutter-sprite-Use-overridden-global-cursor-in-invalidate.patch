@@ -2,6 +2,10 @@ From: Alessandro Astone <alessandro.astone@canonical.com>
 Date: Tue, 14 Apr 2026 11:00:29 +0200
 Subject: clutter/sprite: Use overridden global cursor in invalidate_cursor
 
+Do not rely on the global cursor override being stored in the actors.
+This will become the main place where we change the cursor to the global
+override.
+
 Forwarded: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5023
 Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/4726
 Bug-Ubuntu: https://launchpad.net/bugs/2148049

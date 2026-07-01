@@ -19,13 +19,18 @@ mutter (51~alpha-0ubuntu1) UNRELEASED; urgency=medium
     - wayland-touch-Expose-the-current-touch-surface.patch
     - wayland-touch-Rename-fields-and-functions-for-clarity.patch
     - ubuntu/workspace-De-prioritize-focusing-desktop-windows.patch
+  * Add patches:
+    - ubuntu/backend-Always-retrieve-the-requested-cursor.patch
+    - ubuntu/backend-Cleanup-global-cursor-with-an-explicit-setter.patch
   * Refresh patches:
     - ubuntu/clutter-Expose-getter-for-global-cursor.patch
     - ubuntu/clutter-frame-clock-Don-t-skip-the-next-frame.patch
+    - ubuntu/clutter-sprite-Use-overridden-global-cursor-in-invalidate.patch
     - ubuntu/clutter-text-Add-a-new-ellipsize-line-property.patch
     - ubuntu/core-Remove-warning-that-a-key-combo-has-been-overridden.patch
     - ubuntu/keyboard-a11y-Unlatch-sticky-modifiers-on-CLUTTER_BUTTON_.patch
     - ubuntu/wayland-Notify-modifiers-after-pointer-button-events.patch
+    - ubuntu/wayland-Do-not-track-overridden-cursor.patch (deleted)
     - ubuntu/window-Add-ability-to-override-the-edge-constraints.patch
     - ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
     - workarounds/Mark-several-additional-tests-as-flaky.patch
