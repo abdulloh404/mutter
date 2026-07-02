@@ -1,4 +1,4 @@
-mutter (51~alpha-0ubuntu1) UNRELEASED; urgency=medium
+mutter (51~alpha-0ubuntu1) stonking; urgency=medium
 
   * Merge Debian version 50.2-3 (LP: #2147214, LP: #2153399, LP: #2152175)
   * New upstream release 51.alpha (LP: #2149860)
@@ -41,7 +41,7 @@ mutter (51~alpha-0ubuntu1) UNRELEASED; urgency=medium
     - libmutter-51-0.symbols
     - libmutter-test-51.symbols
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Thu, 02 Jul 2026 15:28:16 +0800
 
 mutter (50.2-3) unstable; urgency=medium
 
