@@ -1,6 +1,7 @@
 mutter (51~alpha-0ubuntu1) UNRELEASED; urgency=medium
 
-  * New upstream release 51.alpha
+  * Merge Debian version 50.2-3 (LP: #2147214, LP: #2153399, LP: #2152175)
+  * New upstream release 51.alpha (LP: #2149860)
   * Bump the Mutter API/ABI from 18 to 51.
   * Update build dependencies:
     - Drop deprecated libnvidia-egl-wayland support - GBM only now.
