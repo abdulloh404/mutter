@@ -2089,6 +2089,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_text_get_cursor_visible@Base 43.0
  clutter_text_get_editable@Base 43.0
  clutter_text_get_ellipsize@Base 43.0
+ clutter_text_get_ellipsize_line@Base 51~alpha
  clutter_text_get_error_color@Base 50.2
  clutter_text_get_font_description@Base 43.0
  clutter_text_get_font_name@Base 43.0
@@ -2131,6 +2132,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_text_set_cursor_visible@Base 43.0
  clutter_text_set_editable@Base 43.0
  clutter_text_set_ellipsize@Base 43.0
+ clutter_text_set_ellipsize_line@Base 51~alpha
  clutter_text_set_error_color@Base 50.2
  clutter_text_set_font_description@Base 43.0
  clutter_text_set_font_name@Base 43.0
