@@ -9,10 +9,10 @@ ubuntu/keyboard-a11y-Reset-modifier-latch-on-non-modifier-press.patch
 ubuntu/keyboard-a11y-Unlatch-sticky-modifiers-on-CLUTTER_BUTTON_.patch
 ubuntu/wayland-Notify-modifiers-after-pointer-button-events.patch
 ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
-ubuntu/clutter-frame-clock-Don-t-skip-the-next-frame.patch
 ubuntu/wayland-popup-Track-wayland-cursor-through-input-only-act.patch
 ubuntu/clutter-text-Add-a-new-ellipsize-line-property.patch
 ubuntu/clutter-Expose-getter-for-global-cursor.patch
 ubuntu/clutter-sprite-Use-overridden-global-cursor-in-invalidate.patch
 ubuntu/backend-Always-retrieve-the-requested-cursor.patch
 ubuntu/backend-Cleanup-global-cursor-with-an-explicit-setter.patch
+ubuntu/clutter-frame-clock-Separate-high-latency-and-low-latency.patch

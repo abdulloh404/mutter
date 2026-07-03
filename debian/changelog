@@ -1,3 +1,11 @@
+mutter (51~alpha-0ubuntu2) UNRELEASED; urgency=medium
+
+  * Swap patches for frame clock performance improvements;
+    from ubuntu/clutter-frame-clock-Don-t-skip-the-next-frame.patch
+    to ubuntu/clutter-frame-clock-Separate-high-latency-and-low-latency.patch
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Fri, 03 Jul 2026 18:03:13 +0800
+
 mutter (51~alpha-0ubuntu1) stonking; urgency=medium
 
   * Merge Debian version 50.2-3 (LP: #2147214, LP: #2153399, LP: #2152175)
