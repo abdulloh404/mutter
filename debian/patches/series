@@ -11,8 +11,4 @@ ubuntu/wayland-Notify-modifiers-after-pointer-button-events.patch
 ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
 ubuntu/wayland-popup-Track-wayland-cursor-through-input-only-act.patch
 ubuntu/clutter-text-Add-a-new-ellipsize-line-property.patch
-ubuntu/clutter-Expose-getter-for-global-cursor.patch
-ubuntu/clutter-sprite-Use-overridden-global-cursor-in-invalidate.patch
-ubuntu/backend-Always-retrieve-the-requested-cursor.patch
-ubuntu/backend-Cleanup-global-cursor-with-an-explicit-setter.patch
 ubuntu/clutter-frame-clock-Separate-high-latency-and-low-latency.patch
