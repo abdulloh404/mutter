@@ -12,3 +12,5 @@ ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
 ubuntu/wayland-popup-Track-wayland-cursor-through-input-only-act.patch
 ubuntu/clutter-text-Add-a-new-ellipsize-line-property.patch
 ubuntu/clutter-frame-clock-Separate-high-latency-and-low-latency.patch
+stream-source-virtual-Don-t-assume-there-is-a-cursor-rend.patch
+screen-cast-stream-source-Handle-NULL-cursor-renderer.patch
