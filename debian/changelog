@@ -1,3 +1,9 @@
+mutter (50.3-1) UNRELEASED; urgency=medium
+
+  * New upstream release
+
+ -- Simon McVittie <smcv@debian.org>  Sun, 02 Aug 2026 18:00:53 +0100
+
 mutter (50.2-4) unstable; urgency=medium
 
   * d/control, d/gbp.conf: Branch for forky.
