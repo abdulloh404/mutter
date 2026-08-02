@@ -1,5 +1,6 @@
 wayland-Only-schedule-a-single-cursor-location-update.patch
 wayland-Drop-semi-temporary-variable.patch
+clutter-Fix-build-with-pango-master.patch
 workarounds/tests-Mark-view-verification-tests-as-incomplete-in-big-e.patch
 workarounds/tests-skip-monitor-width-size-check-as-it-may-lead-to-une.patch
 workarounds/tests-Skip-thread-priority-test.patch
