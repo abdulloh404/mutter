@@ -1,4 +1,3 @@
-#!/usr/bin/dh-exec
 ${env:deb_udevdir}/rules.d/*-mutter.rules
 usr/bin/gnome-service-client
 usr/share/man/man1/gnome-service-client.1

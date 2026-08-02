@@ -3,7 +3,6 @@ Section: x11
 Maintainer: Debian GNOME Maintainers <pkg-gnome-maintainers@lists.alioth.debian.org>
 Uploaders: Jeremy Bícha <jbicha@ubuntu.com>
 Build-Depends: debhelper-compat (= 13),
-               dh-exec,
                dh-python,
                dh-sequence-python3,
                dh-sequence-gir,
