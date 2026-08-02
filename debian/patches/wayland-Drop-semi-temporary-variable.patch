@@ -8,8 +8,10 @@ wl_surface updates. There's only one ClutterInputFocus though,
 from the MetaWaylandTextInput perspective, this intermediate
 variable can be dropped.
 
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/work_items/4840
 Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5096
-Bug-Debian: https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1139266
+Bug-Debian: https://bugs.debian.org/1139266
+Applied-upstream: 51~alpha, commit:61d5d89ac3e86081c49455b74805b01ecaeae714
 ---
  src/wayland/meta-wayland-text-input.c | 8 ++------
  1 file changed, 2 insertions(+), 6 deletions(-)

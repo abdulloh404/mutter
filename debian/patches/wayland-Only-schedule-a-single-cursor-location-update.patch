@@ -18,8 +18,10 @@ When a second handler would stumble upon already cleared data.
 Easily reproducible when a VTE widget has the IM focus, but there
 may be other cases.
 
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/work_items/4840
 Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5096
 Bug-Debian: https://bugs.debian.org/1139266
+Applied-upstream: 51~alpha, commit:f1570318ec3e9a38615eb91708bb71628ab8bcfd
 ---
  src/wayland/meta-wayland-text-input.c | 18 ++++++++++++------
  1 file changed, 12 insertions(+), 6 deletions(-)
