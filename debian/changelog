@@ -1,4 +1,4 @@
-mutter (50.2-4) UNRELEASED; urgency=medium
+mutter (50.2-4) unstable; urgency=medium
 
   * d/control, d/gbp.conf: Branch for forky.
     The debian/latest branch now contains GNOME 51 prereleases for
@@ -15,7 +15,7 @@ mutter (50.2-4) UNRELEASED; urgency=medium
   * Use debhelper ${env:...} substitutions for MUTTER_API_VERSION
     instead of dh-exec
 
- -- Simon McVittie <smcv@debian.org>  Sun, 02 Aug 2026 16:30:51 +0100
+ -- Simon McVittie <smcv@debian.org>  Sun, 02 Aug 2026 17:22:32 +0100
 
 mutter (50.2-3) unstable; urgency=medium
 
