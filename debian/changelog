@@ -1,8 +1,13 @@
 mutter (50.3-1) UNRELEASED; urgency=medium
 
-  * New upstream release
+  * New upstream stable release
+  * d/patches: Refresh
+    - d/p/wayland-Only-schedule-a-single-cursor-location-update.patch,
+      d/p/wayland-Drop-semi-temporary-variable.patch,
+      d/p/clutter-Fix-build-with-pango-master.patch:
+      Drop, applied upstream
 
- -- Simon McVittie <smcv@debian.org>  Sun, 02 Aug 2026 18:00:53 +0100
+ -- Simon McVittie <smcv@debian.org>  Sun, 02 Aug 2026 18:06:14 +0100
 
 mutter (50.2-4) unstable; urgency=medium
 
