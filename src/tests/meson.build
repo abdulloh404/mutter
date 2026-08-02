@@ -1314,6 +1314,8 @@ stacking_tests = [
   'always-on-top-map-new-maximized',
   'always-on-top-map-new-partial',
   'focus-default-window-globally-active-input',
+  'focus-default-window-desktop-last-wayland',
+  'focus-default-window-desktop-last-x11',
   'workspace-unmanaging-window',
   'click-to-focus-and-raise',
   'workspace-only-on-primary-focus',
@@ -1362,6 +1364,7 @@ stacking_tests = [
   'shake-loose-and-insta-maximize',
   'move-maximized-to-monitor',
   'unmaximize-headless',
+  'barrier-race',
 ]
 
 foreach stacking_test: stacking_tests

@@ -341,7 +341,8 @@ init_pointer_position (MetaBackend *backend)
                                       primary->rect.y + primary->rect.height * 0.9f);
 
   cursor_renderer = meta_backend_get_cursor_renderer (backend);
-  meta_cursor_renderer_update_position (cursor_renderer);
+  if (cursor_renderer)
+    meta_cursor_renderer_update_position (cursor_renderer);
 }
 
 static gboolean
@@ -351,6 +352,8 @@ update_cursor_foreach_cb (ClutterStage  *stage,
 {
   MetaBackend *backend = user_data;
   MetaCursorRenderer *cursor_renderer;
+
+  clutter_sprite_invalidate_cursor (sprite);
 
   cursor_renderer = meta_backend_get_cursor_renderer_for_sprite (backend,
                                                                  sprite);
@@ -1086,6 +1089,8 @@ update_pointer_visibility_from_event (MetaBackend  *backend,
   device = clutter_event_get_source_device (event);
   if (!device)
     return;
+  if (clutter_event_get_flags (event) & CLUTTER_EVENT_FLAG_SYNTHETIC)
+    return;
 
   device_type = clutter_input_device_get_device_type (device);
   time_ms = clutter_event_get_time (event);
@@ -1260,6 +1265,13 @@ on_debug_control_inhibit_hw_cursor_changed (MetaDebugControl *debug_control,
     meta_backend_uninhibit_hw_cursor (backend);
 }
 
+static void
+on_cursor_prefs_changed (MetaCursorTracker *cursor_tracker,
+                         MetaBackend       *backend)
+{
+  update_cursors (backend);
+}
+
 static gboolean
 meta_backend_initable_init (GInitable     *initable,
                             GCancellable  *cancellable,
@@ -1346,6 +1358,9 @@ meta_backend_initable_init (GInitable     *initable,
     return FALSE;
 
   priv->cursor_tracker = meta_backend_create_cursor_tracker (backend);
+  g_signal_connect_object (priv->cursor_tracker, "cursor-prefs-changed",
+                           G_CALLBACK (on_cursor_prefs_changed), backend,
+                           G_CONNECT_AFTER);
 
   g_signal_connect_object (priv->default_seat, "device-added",
                            G_CALLBACK (on_device_added), backend, 0);
