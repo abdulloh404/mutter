@@ -1,5 +1,6 @@
 mutter (51~alpha-1) UNRELEASED; urgency=medium
 
+  [ Daniel van Vugt ]
   * New upstream release 51.alpha
   * Bump the Mutter API/ABI from 18 to 51.
   * Update build dependencies:
@@ -17,7 +18,29 @@ mutter (51~alpha-1) UNRELEASED; urgency=medium
     - libmutter-51-0.symbols
     - libmutter-test-51.symbols
 
+  [ Simon McVittie ]
+  * Merge packaging from unstable
+
  -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
+
+mutter (50.2-4) unstable; urgency=medium
+
+  * d/control, d/gbp.conf: Branch for forky.
+    The debian/latest branch now contains GNOME 51 prereleases for
+    experimental.
+  * d/p/wayland-Only-schedule-a-single-cursor-location-update.patch,
+    d/p/wayland-Drop-semi-temporary-variable.patch:
+    Mark patches for #1139266 as released upstream in 51~alpha
+  * d/p/clutter-Fix-build-with-pango-master.patch:
+    Add patch from upstream 51~alpha to fix FTBFS with newer Pango
+    (Closes: #1143340)
+  * d/mutter-common.install: Sort alphabetically
+  * Stop setting udevdir dynamically.
+    Since trixie, we can expect that it will always be /usr/lib/udev.
+  * Use debhelper ${env:...} substitutions for MUTTER_API_VERSION
+    instead of dh-exec
+
+ -- Simon McVittie <smcv@debian.org>  Sun, 02 Aug 2026 17:22:32 +0100
 
 mutter (50.2-3) unstable; urgency=medium
 

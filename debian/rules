@@ -22,7 +22,6 @@ export MUTTER_SONAME
 CONFFLAGS = \
 	-Dauto_features=enabled \
 	-Dremote_desktop=true
-export deb_udevdir = $(shell pkg-config --variable=udevdir udev | sed s,^/,,)
 
 # Update the cogl_trace architectures in the symbols file to match this list:
 ifeq (,$(filter amd64 arm64 armhf loong64 ppc64el riscv64 s390x,$(DEB_HOST_ARCH)))
