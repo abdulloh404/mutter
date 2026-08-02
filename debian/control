@@ -102,7 +102,7 @@ Build-Depends: debhelper-compat (= 13),
                zenity,
 Standards-Version: 4.7.4
 Homepage: https://mutter.gnome.org/
-Vcs-Git: https://salsa.debian.org/gnome-team/mutter.git -b debian/forky
+Vcs-Git: https://salsa.debian.org/gnome-team/mutter.git
 Vcs-Browser: https://salsa.debian.org/gnome-team/mutter
 
 Package: mutter
