@@ -122,7 +122,7 @@ index 7cb80a2..8e95bc6 100644
      is_parallel: false,
    )
 diff --git a/src/tests/meson.build b/src/tests/meson.build
-index 61745cc..ccc0e4a 100644
+index 1bcad75..46d0a3e 100644
 --- a/src/tests/meson.build
 +++ b/src/tests/meson.build
 @@ -660,6 +660,7 @@ test_cases += [
@@ -161,7 +161,7 @@ index 61745cc..ccc0e4a 100644
      args: args,
      env: test_env,
      depends: test_depends,
-@@ -1366,7 +1378,7 @@ stacking_tests = [
+@@ -1369,7 +1381,7 @@ stacking_tests = [
  
  foreach stacking_test: stacking_tests
    test(stacking_test, test_runner,
