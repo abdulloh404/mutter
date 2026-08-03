@@ -19,6 +19,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_backend_get_gpus@Base 43.0
  meta_backend_get_keymap_description@Base 50~
  meta_backend_get_keymap_layout_group@Base 49.0
+ meta_backend_get_last_input_device@Base 51~beta
  meta_backend_get_launcher@Base 48.0
  meta_backend_get_monitor_manager@Base 43.0
  meta_backend_get_orientation_manager@Base 43.0
@@ -124,6 +125,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_compositor_get_backend@Base 48.0
  meta_compositor_get_current_window_drag@Base 49.0
  meta_compositor_get_feedback_group@Base 44.0
+ meta_compositor_get_input_panel_group@Base 51~beta
  meta_compositor_get_laters@Base 43.0
  meta_compositor_get_plugin_manager@Base 47.4
  meta_compositor_get_stage@Base 48.0
@@ -176,7 +178,10 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_crtc_unassign_output@Base 43.0
  meta_crtc_unset_config@Base 43.0
  meta_crtc_virtual_get_type@Base 45.0
- meta_cursor_get_name@Base 47.4
+ meta_cursor_get_backend@Base 51~beta
+ meta_cursor_get_size@Base 51~beta
+ meta_cursor_get_theme_name@Base 51~beta
+ meta_cursor_get_type@Base 51~beta
  meta_cursor_renderer_get_cursor@Base 44.1
  meta_cursor_tracker_get_hot@Base 43.0
  meta_cursor_tracker_get_pointer@Base 43.0
@@ -259,6 +264,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_external_constraint_constrain@Base 50~
  meta_external_constraint_flags_get_type@Base 50~
  meta_external_constraint_get_type@Base 50~
+ meta_external_constraint_info_set_rect@Base 51~beta
  meta_fatal@Base 43.0
  meta_fraction_from_double@Base 47.4
  meta_frame_borders_clear@Base 43.0
@@ -691,9 +697,9 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_settings_get_ui_scaling_factor@Base 43.0
  meta_settings_is_experimental_feature_enabled@Base 43.0
  meta_settings_override_experimental_features@Base 43.0
- meta_shaped_texture_get_image@Base 43.0
  meta_shaped_texture_get_texture@Base 43.0
  meta_shaped_texture_get_type@Base 43.0
+ meta_shaped_texture_paint_to_bitmap@Base 51~beta
  meta_shaped_texture_set_create_mipmaps@Base 43.0
  meta_shaped_texture_set_mask_texture@Base 43.0
  meta_side_get_type@Base 43.0
@@ -798,11 +804,12 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_window_actor_freeze@Base 43.0
  meta_window_actor_from_actor@Base 43.0
  meta_window_actor_from_window@Base 43.0
- meta_window_actor_get_image@Base 43.0
  meta_window_actor_get_meta_window@Base 43.0
+ meta_window_actor_get_surface@Base 51~beta
  meta_window_actor_get_texture@Base 43.0
  meta_window_actor_get_type@Base 43.0
  meta_window_actor_is_destroyed@Base 43.0
+ meta_window_actor_paint_to_bitmap@Base 51~beta
  meta_window_actor_paint_to_content@Base 43.0
  meta_window_actor_paint_to_content_full@Base 51~alpha
  meta_window_actor_queue_frame_drawn@Base 43.0
@@ -1347,6 +1354,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_blur_effect_new@Base 43.0
  clutter_blur_node_get_type@Base 43.0
  clutter_blur_node_new@Base 43.0
+ clutter_blur_node_new_from_framebuffer@Base 51~beta
  clutter_box_layout_get_homogeneous@Base 43.0
  clutter_box_layout_get_orientation@Base 43.0
  clutter_box_layout_get_spacing@Base 43.0
@@ -1378,21 +1386,79 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_clone_get_type@Base 43.0
  clutter_clone_new@Base 43.0
  clutter_clone_set_source@Base 43.0
- clutter_color_manager_get_default_color_state@Base 47.0
- clutter_color_manager_get_type@Base 47.0
  clutter_color_node_get_type@Base 43.0
  clutter_color_node_new@Base 43.0
- clutter_color_state_add_pipeline_transform@Base 47.0
- clutter_color_state_do_transform@Base 48.0
+ clutter_color_op_3d_lut_get_data@Base 51~beta
+ clutter_color_op_3d_lut_get_type@Base 51~beta
+ clutter_color_op_3d_lut_new@Base 51~beta
+ clutter_color_op_can_lower_to_3d_lut@Base 51~beta
+ clutter_color_op_can_lower_to_curve_1d@Base 51~beta
+ clutter_color_op_can_lower_to_matrix_4x4@Base 51~beta
+ clutter_color_op_clamp_unit_get_type@Base 51~beta
+ clutter_color_op_clamp_unit_new@Base 51~beta
+ clutter_color_op_curve_1d_get_data@Base 51~beta
+ clutter_color_op_curve_1d_get_type@Base 51~beta
+ clutter_color_op_curve_1d_new@Base 51~beta
+ clutter_color_op_curve_1d_new_rgb@Base 51~beta
+ clutter_color_op_do_transform@Base 51~beta
+ clutter_color_op_do_transform_one@Base 51~beta
+ clutter_color_op_gamma_power_get_power@Base 51~beta
+ clutter_color_op_gamma_power_get_type@Base 51~beta
+ clutter_color_op_gamma_power_new@Base 51~beta
+ clutter_color_op_get_type@Base 51~beta
+ clutter_color_op_lower_to_3d_lut@Base 51~beta
+ clutter_color_op_lower_to_curve_1d@Base 51~beta
+ clutter_color_op_lower_to_matrix_4x4@Base 51~beta
+ clutter_color_op_matrix_4x4_get_matrix@Base 51~beta
+ clutter_color_op_matrix_4x4_get_type@Base 51~beta
+ clutter_color_op_matrix_4x4_new@Base 51~beta
+ clutter_color_op_multiply_get_type@Base 51~beta
+ clutter_color_op_multiply_get_value@Base 51~beta
+ clutter_color_op_multiply_new@Base 51~beta
+ clutter_color_op_pq_eotf_get_type@Base 51~beta
+ clutter_color_op_pq_eotf_new@Base 51~beta
+ clutter_color_op_pq_inv_eotf_get_type@Base 51~beta
+ clutter_color_op_pq_inv_eotf_new@Base 51~beta
+ clutter_color_op_premultiply_get_type@Base 51~beta
+ clutter_color_op_premultiply_new@Base 51~beta
+ clutter_color_op_srgb_piecewise_eotf_get_type@Base 51~beta
+ clutter_color_op_srgb_piecewise_eotf_get_unit_range_only@Base 51~beta
+ clutter_color_op_srgb_piecewise_eotf_new@Base 51~beta
+ clutter_color_op_srgb_piecewise_inv_eotf_get_type@Base 51~beta
+ clutter_color_op_srgb_piecewise_inv_eotf_get_unit_range_only@Base 51~beta
+ clutter_color_op_srgb_piecewise_inv_eotf_new@Base 51~beta
+ clutter_color_op_try_combine@Base 51~beta
+ clutter_color_op_unpremultiply_get_type@Base 51~beta
+ clutter_color_op_unpremultiply_new@Base 51~beta
+ clutter_color_op_ycbcr_matrix_get_coeffs@Base 51~beta
+ clutter_color_op_ycbcr_matrix_get_matrix@Base 51~beta
+ clutter_color_op_ycbcr_matrix_get_type@Base 51~beta
+ clutter_color_op_ycbcr_matrix_new@Base 51~beta
+ clutter_color_pipeline_add_op@Base 51~beta
+ clutter_color_pipeline_append@Base 51~beta
+ clutter_color_pipeline_combine@Base 51~beta
+ clutter_color_pipeline_do_transform@Base 51~beta
+ clutter_color_pipeline_get_ops@Base 51~beta
+ clutter_color_pipeline_get_type@Base 51~beta
+ clutter_color_pipeline_is_empty@Base 51~beta
+ clutter_color_pipeline_shader_add_transform@Base 51~beta
+ clutter_color_pipeline_shader_needs_color_state@Base 51~beta
+ clutter_color_pipeline_shader_set_color_state@Base 51~beta
+ clutter_color_pipeline_simplify@Base 51~beta
+ clutter_color_pipeline_take_op@Base 51~beta
+ clutter_color_pipeline_to_string@Base 51~beta
  clutter_color_state_equals@Base 47.0
  clutter_color_state_get_blending@Base 47.0
+ clutter_color_state_get_context@Base 51~beta
  clutter_color_state_get_id@Base 47.0
+ clutter_color_state_get_luminance@Base 51~beta
  clutter_color_state_get_type@Base 43.0
+ clutter_color_state_hash@Base 51~beta
  clutter_color_state_icc_get_file@Base 49.0
+ clutter_color_state_icc_get_profile@Base 51~beta
  clutter_color_state_icc_get_type@Base 49.0
+ clutter_color_state_icc_is_linearized@Base 51~beta
  clutter_color_state_icc_new@Base 49.0
- clutter_color_state_needs_mapping@Base 49.0
- clutter_color_state_params_do_tone_mapping@Base 49.0
  clutter_color_state_params_get_colorimetry@Base 48.0
  clutter_color_state_params_get_eotf@Base 48.0
  clutter_color_state_params_get_luminance@Base 48.0
@@ -1404,7 +1470,15 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_color_state_required_format@Base 47.0
  clutter_color_state_to_string@Base 47.0
  clutter_color_state_transform_flags_get_type@Base 49.0
- clutter_color_state_update_uniforms@Base 47.0
+ clutter_color_transform_from_color_states@Base 51~beta
+ clutter_color_transform_get_pipeline@Base 51~beta
+ clutter_color_transform_get_type@Base 51~beta
+ clutter_color_transform_new@Base 51~beta
+ clutter_colorimetry_equal@Base 51~beta
+ clutter_colorimetry_from_XYZ@Base 51~beta
+ clutter_colorimetry_get_primaries@Base 51~beta
+ clutter_colorimetry_to_XYZ@Base 51~beta
+ clutter_colorimetry_to_string@Base 51~beta
  clutter_colorimetry_type_get_type@Base 48.0
  clutter_colorize_effect_get_tint@Base 43.0
  clutter_colorize_effect_get_type@Base 43.0
@@ -1412,6 +1486,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_colorize_effect_set_tint@Base 43.0
  clutter_colorspace_get_type@Base 43.0
  clutter_colorspace_to_primaries@Base 48.0
+ clutter_colorspace_to_string@Base 51~beta
  clutter_constraint_get_type@Base 43.0
  clutter_constraint_update_preferred_size@Base 43.0
  clutter_content_get_preferred_size@Base 43.0
@@ -1422,14 +1497,14 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_content_repeat_get_type@Base 43.0
  clutter_context_destroy@Base 46.0
  clutter_context_get_backend@Base 43.0
- clutter_context_get_color_manager@Base 47.0
- clutter_context_get_pipeline_cache@Base 47.0
+ clutter_context_get_default_color_state@Base 51~beta
  clutter_context_get_settings@Base 47.0
  clutter_context_get_type@Base 46.0
  clutter_create_context@Base 46.0
  clutter_cursor_emit_texture_changed@Base 50~
  clutter_cursor_get_color_state@Base 50~
  clutter_cursor_get_current_frame_time@Base 50~
+ clutter_cursor_get_cursor_type@Base 51~beta
  clutter_cursor_get_texture@Base 50~
  clutter_cursor_get_texture_scale@Base 50~
  clutter_cursor_get_texture_transform@Base 50~
@@ -1448,6 +1523,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_cursor_set_viewport_src_rect@Base 50~
  clutter_cursor_tick_frame@Base 50~
  clutter_cursor_type_get_type@Base 50~
+ clutter_cursor_type_to_name@Base 51~beta
  clutter_damage_history_free@Base 43.0
  clutter_damage_history_is_age_valid@Base 43.0
  clutter_damage_history_lookup@Base 43.0
@@ -1473,7 +1549,9 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_effect_paint_flags_get_type@Base 43.0
  clutter_effect_queue_repaint@Base 43.0
  clutter_encoding_required_format_get_type@Base 47.0
+ clutter_eotf_equal@Base 51~beta
  clutter_eotf_get_default_luminance@Base 48.0
+ clutter_eotf_to_string@Base 51~beta
  clutter_eotf_type_get_type@Base 48.0
  clutter_event_add_filter@Base 43.0
  clutter_event_button_new@Base 45.0
@@ -1783,6 +1861,8 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_layout_meta_is_for@Base 46.0
  clutter_long_press_gesture_get_type@Base 49.0
  clutter_long_press_gesture_new@Base 49.0
+ clutter_luminance_equal@Base 51~beta
+ clutter_luminance_get_default_sdr@Base 51~beta
  clutter_luminance_type_get_type@Base 48.0
  clutter_margin_copy@Base 43.0
  clutter_margin_free@Base 43.0
@@ -1893,11 +1973,6 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_pick_context_unref@Base 43.0
  clutter_pick_debug_flag_get_type@Base 43.0
  clutter_pick_mode_get_type@Base 43.0
- clutter_pipeline_cache_get_pipeline@Base 47.0
- clutter_pipeline_cache_get_type@Base 47.0
- clutter_pipeline_cache_set_pipeline@Base 47.0
- clutter_pipeline_cache_unset_all_pipelines@Base 47.0
- clutter_pipeline_cache_unset_pipeline@Base 47.0
  clutter_pipeline_capability_get_type@Base 47.0
  clutter_pipeline_capability_quark@Base 47.0
  clutter_pipeline_node_get_type@Base 43.0
@@ -1923,6 +1998,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_press_gesture_set_long_press_duration_ms@Base 49.0
  clutter_press_gesture_set_required_button@Base 49.0
  clutter_primaries_ensure_normalized_range@Base 48.0
+ clutter_primaries_equal@Base 51~beta
  clutter_property_transition_get_property_name@Base 43.0
  clutter_property_transition_get_type@Base 43.0
  clutter_property_transition_new@Base 43.0
@@ -2001,6 +2077,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_stage_get_event_actor@Base 43.0
  clutter_stage_get_frame_counter@Base 50~
  clutter_stage_get_grab_actor@Base 43.0
+ clutter_stage_get_grab_chrome@Base 51~beta
  clutter_stage_get_key_focus@Base 43.0
  clutter_stage_get_perspective@Base 43.0
  clutter_stage_get_type@Base 43.0
@@ -2022,6 +2099,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_stage_read_pixels@Base 43.0
  clutter_stage_schedule_update@Base 43.0
  clutter_stage_set_active@Base 47.0
+ clutter_stage_set_grab_chrome@Base 51~beta
  clutter_stage_set_key_focus@Base 43.0
  clutter_stage_view_accumulate_redraw_clip@Base 43.0
  clutter_stage_view_add_redraw_clip@Base 43.0
@@ -2091,6 +2169,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_text_get_font_description@Base 43.0
  clutter_text_get_font_name@Base 43.0
  clutter_text_get_input_hints@Base 43.0
+ clutter_text_get_input_interceptor@Base 51~beta
  clutter_text_get_input_purpose@Base 43.0
  clutter_text_get_justify@Base 43.0
  clutter_text_get_layout@Base 43.0
@@ -2133,6 +2212,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_text_set_font_description@Base 43.0
  clutter_text_set_font_name@Base 43.0
  clutter_text_set_input_hints@Base 43.0
+ clutter_text_set_input_interceptor@Base 51~beta
  clutter_text_set_input_purpose@Base 43.0
  clutter_text_set_justify@Base 43.0
  clutter_text_set_line_alignment@Base 43.0
@@ -2245,6 +2325,8 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_virtual_input_device_notify_touch_down@Base 43.0
  clutter_virtual_input_device_notify_touch_motion@Base 43.0
  clutter_virtual_input_device_notify_touch_up@Base 43.0
+ clutter_xyY_to_XYZ@Base 51~beta
+ clutter_ycbcr_coefficients_get_type@Base 51~beta
 libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
 * Build-Depends-Package: libmutter-51-dev
  _cogl_bitmask_clear_all_in_array@Base 43.0
@@ -2288,9 +2370,12 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_bitmap_get_rowstride@Base 43.0
  cogl_bitmap_get_type@Base 46.0
  cogl_bitmap_get_width@Base 43.0
+ cogl_bitmap_map@Base 51~beta
  cogl_bitmap_new_for_data@Base 43.0
  cogl_bitmap_new_from_buffer@Base 43.0
+ cogl_bitmap_new_with_malloc_buffer@Base 51~beta
  cogl_bitmap_new_with_size@Base 43.0
+ cogl_bitmap_unmap@Base 51~beta
  cogl_buffer_access_get_type@Base 46.0
  cogl_buffer_bind_target_get_type@Base 46.0
  cogl_buffer_bit_get_type@Base 48.0
@@ -2490,6 +2575,7 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_onscreen_get_frame_counter@Base 43.0
  cogl_onscreen_get_type@Base 43.0
  cogl_onscreen_get_window_handles@Base 48.0
+ cogl_onscreen_peek_frame_info@Base 51~beta
  cogl_onscreen_peek_head_frame_info@Base 43.0
  cogl_onscreen_pop_head_frame_info@Base 43.0
  cogl_onscreen_queue_damage_region@Base 43.0
@@ -2498,6 +2584,7 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_onscreen_swap_region@Base 43.0
  cogl_param_color_get_type@Base 47.0
  cogl_param_spec_color@Base 47.0
+ cogl_pipeline_add_capability@Base 51~beta
  cogl_pipeline_add_layer_snippet@Base 43.0
  cogl_pipeline_add_snippet@Base 43.0
  cogl_pipeline_cache_get_combined_hash@Base 43.0
@@ -2603,6 +2690,7 @@ libmutter-cogl-51.so.0 libmutter-51-0 #MINVER#
  cogl_scanout_set_src_rect@Base 46.0
  cogl_set_tracing_disabled_on_thread@Base 43.0
  cogl_set_tracing_enabled_on_thread@Base 43.0
+ cogl_snippet_get_capability@Base 51~beta
  cogl_snippet_get_declarations@Base 43.0
  cogl_snippet_get_hook@Base 43.0
  cogl_snippet_get_post@Base 43.0
@@ -2683,6 +2771,7 @@ libmutter-mtk-51.so.0 libmutter-51-0 #MINVER#
  mtk_dispose_bin_new@Base 49.0
  mtk_extrapolate_next_interval_boundary@Base 49.0
  mtk_find_nearest_interval_boundary@Base 50~
+ mtk_is_fd_readable@Base 51~beta
  mtk_monitor_transform_from_string@Base 47.4
  mtk_monitor_transform_invert@Base 47.0
  mtk_monitor_transform_to_string@Base 47.4
