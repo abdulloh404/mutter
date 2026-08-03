@@ -191,7 +191,7 @@ Depends: adwaita-icon-theme,
          mutter-common (>= 50~beta),
          mutter-common-bin (>= 49.0),
 Breaks: gnome-kiosk (<< 50~rc~),
-        gnome-shell (<< 50~rc~),
+        gnome-shell (<< 51~beta~),
         xwayland (<< 2:23.1.0),
 Description: window manager library from the Mutter window manager
  Mutter is a Wayland display server and X11 window manager and
