@@ -96,11 +96,11 @@ index 93a8cf4..9018a53 100644
    pointer = clutter_seat_create_virtual_device (seat, CLUTTER_POINTER_DEVICE);
  
 diff --git a/src/tests/clutter/conform/meson.build b/src/tests/clutter/conform/meson.build
-index 7cb80a2..8e95bc6 100644
+index f540972..f445409 100644
 --- a/src/tests/clutter/conform/meson.build
 +++ b/src/tests/clutter/conform/meson.build
-@@ -70,6 +70,12 @@ test_env.set('GSETTINGS_SCHEMA_DIR', locally_compiled_schemas_dir)
- test_env.set('TEST_DATADIR', mutter_srcdir / 'src' / 'tests')
+@@ -75,6 +75,12 @@ foreach name, value: sanitizer_variables
+ endforeach
  
  foreach test : clutter_conform_tests
 +  extra_suites = []
@@ -112,7 +112,7 @@ index 7cb80a2..8e95bc6 100644
    test_executable = executable('@0@'.format(test),
      sources: [
        '@0@.c'.format(test),
-@@ -85,7 +91,7 @@ foreach test : clutter_conform_tests
+@@ -90,7 +96,7 @@ foreach test : clutter_conform_tests
    )
  
    test(test, test_executable,
@@ -122,10 +122,10 @@ index 7cb80a2..8e95bc6 100644
      is_parallel: false,
    )
 diff --git a/src/tests/meson.build b/src/tests/meson.build
-index c7ce58f..7a0f97c 100644
+index dab28df..f65ba42 100644
 --- a/src/tests/meson.build
 +++ b/src/tests/meson.build
-@@ -661,6 +661,7 @@ test_cases += [
+@@ -685,6 +685,7 @@ test_cases += [
      'name': 'input-capture',
      'suite': 'backends/native',
      'sources': [ 'input-capture-tests.c' ],
@@ -133,7 +133,7 @@ index c7ce58f..7a0f97c 100644
    },
    {
      'name': 'thread',
-@@ -992,6 +993,7 @@ wayland_test_cases = [
+@@ -1016,6 +1017,7 @@ wayland_test_cases = [
    {
      'name': 'wayland-subsurface',
      'suite': 'wayland',
@@ -141,9 +141,9 @@ index c7ce58f..7a0f97c 100644
      'sources': [
        'wayland-subsurface-tests.c',
        wayland_test_utils,
-@@ -1255,8 +1257,18 @@ foreach test_case: test_cases
- 
+@@ -1296,8 +1298,18 @@ foreach test_case: test_cases
    args = test_case.get('args', [])
+   test_case_env = test_case.get('env', test_env)
  
 +  extra_suites = []
 +
@@ -159,9 +159,9 @@ index c7ce58f..7a0f97c 100644
 -    suite: ['core', 'mutter/' + test_case['suite']],
 +    suite: ['core', 'mutter/' + test_case['suite']] + extra_suites,
      args: args,
-     env: test_env,
+     env: test_case_env,
      depends: test_depends,
-@@ -1359,7 +1371,7 @@ stacking_tests = [
+@@ -1400,7 +1412,7 @@ stacking_tests = [
  
  foreach stacking_test: stacking_tests
    test(stacking_test, test_runner,
