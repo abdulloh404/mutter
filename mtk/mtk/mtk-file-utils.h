@@ -1,9 +1,9 @@
 /*
- * Clutter.
+ * Mtk
  *
- * An OpenGL based 'interactive canvas' library.
+ * A low-level base library.
  *
- * Copyright (C) 2024 Red Hat
+ * Copyright (C) 2026 Red Hat
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -17,24 +17,14 @@
  *
  * You should have received a copy of the GNU Lesser General Public
  * License along with this library. If not, see <http://www.gnu.org/licenses/>.
- *
  */
 
 #pragma once
 
-#if !defined(__CLUTTER_H_INSIDE__) && !defined(CLUTTER_COMPILATION)
-#error "Only <clutter/clutter.h> can be included directly."
-#endif
+#include <stdint.h>
+#include <glib.h>
 
-#include "clutter/clutter-types.h"
+#include "mtk/mtk-macros.h"
 
-#define CLUTTER_TYPE_COLOR_MANAGER (clutter_color_manager_get_type ())
-CLUTTER_EXPORT
-G_DECLARE_FINAL_TYPE (ClutterColorManager, clutter_color_manager,
-                      CLUTTER, COLOR_MANAGER, GObject)
-
-/**
- * clutter_color_manager_get_default_color_state: (skip)
- */
-CLUTTER_EXPORT
-ClutterColorState * clutter_color_manager_get_default_color_state (ClutterColorManager *color_manager);
+MTK_EXPORT
+gboolean mtk_is_fd_readable (int fd);

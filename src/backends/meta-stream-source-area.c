@@ -109,12 +109,14 @@ is_cursor_in_stream (MetaStreamSourceArea *source_area)
     meta_backend_get_cursor_renderer (backend);
   MtkRectangle area;
   graphene_rect_t area_rect;
-  ClutterCursor *cursor;
+  ClutterCursor *cursor = NULL;
 
   meta_stream_area_get_area (area_stream, &area);
   area_rect = mtk_rectangle_to_graphene_rect (&area);
 
-  cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
+  if (cursor_renderer)
+    cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
+
   if (cursor)
     {
       graphene_rect_t cursor_rect;
@@ -161,11 +163,13 @@ sync_cursor_state (MetaStreamSourceArea *source_area)
   if (is_redraw_queued (source_area))
     return;
 
-  flags = META_STREAM_RECORD_FLAG_CURSOR_ONLY;
+  if (meta_stream_source_has_damage (source))
+    flags = META_STREAM_RECORD_FLAG_NONE;
+  else
+    flags = META_STREAM_RECORD_FLAG_CURSOR_ONLY;
+
   paint_phase = META_STREAM_PAINT_PHASE_DETACHED;
-  meta_stream_source_maybe_record_frame (source, flags,
-                                         paint_phase,
-                                         NULL);
+  meta_stream_source_maybe_record_frame (source, flags, paint_phase);
 }
 
 static void
@@ -237,9 +241,7 @@ maybe_record_frame_on_idle (gpointer user_data)
 
   flags = META_STREAM_RECORD_FLAG_NONE;
   paint_phase = META_STREAM_PAINT_PHASE_DETACHED;
-  meta_stream_source_maybe_record_frame (source, flags,
-                                         paint_phase,
-                                         NULL);
+  meta_stream_source_maybe_record_frame (source, flags, paint_phase);
 }
 
 static void
@@ -252,6 +254,10 @@ before_stage_painted (MetaStage        *stage,
   MetaStreamSourceArea *source_area =
     META_STREAM_SOURCE_AREA (user_data);
   MetaStreamSource *source = META_STREAM_SOURCE (source_area);
+
+  meta_stream_source_accumulate_damage (source,
+                                        META_STREAM_RECORD_FLAG_NONE,
+                                        redraw_clip);
 
   if (source_area->maybe_record_idle_id)
     return;
@@ -468,7 +474,7 @@ meta_stream_source_area_record_to_buffer (MetaStreamSource      *source,
                                              &area, scale,
                                              width, height, stride,
                                              data,
-                                             COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
+                                             COGL_PIXEL_FORMAT_ARGB32_NATIVE,
                                              damage,
                                              error);
 
@@ -481,17 +487,12 @@ meta_stream_source_area_record_to_framebuffer (MetaStreamSource      *source,
                                                MtkRegion             *damage,
                                                GError               **error)
 {
-  MetaStreamSourceArea *source_area =
-    META_STREAM_SOURCE_AREA (source);
   MetaStream *stream = meta_stream_source_get_stream (source);
   MetaStreamArea *area_stream = META_STREAM_AREA (stream);
-  MetaBackend *backend = get_backend (source_area);
-  ClutterStage *stage;
   MtkRectangle area;
   float scale;
-  ClutterPaintFlag paint_flags = CLUTTER_PAINT_FLAG_CLEAR;
+  ClutterPaintFlag paint_flags = CLUTTER_PAINT_FLAG_NONE;
 
-  stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
   meta_stream_area_get_area (area_stream, &area);
   scale = meta_stream_area_get_scale (area_stream);
 
@@ -505,11 +506,13 @@ meta_stream_source_area_record_to_framebuffer (MetaStreamSource      *source,
       paint_flags |= CLUTTER_PAINT_FLAG_FORCE_CURSORS;
       break;
     }
-  clutter_stage_paint_to_framebuffer_clipped (stage, framebuffer,
-                                              &area, scale,
-                                              NULL,
-                                              damage,
-                                              paint_flags);
+  meta_stream_source_paint_to_framebuffer_clipped (source,
+                                                   framebuffer,
+                                                   &area,
+                                                   scale,
+                                                   NULL,
+                                                   damage,
+                                                   paint_flags);
 
   return TRUE;
 }
@@ -627,10 +630,17 @@ meta_stream_source_area_set_cursor_metadata (MetaStreamSource       *source,
   MetaStream *stream = meta_stream_source_get_stream (source);
   MetaStreamArea *area_stream = META_STREAM_AREA (stream);
   MetaBackend *backend = get_backend (source_area);
-  MetaCursorRenderer *cursor_renderer =
-    meta_backend_get_cursor_renderer (backend);
+  MetaCursorRenderer *cursor_renderer;
   ClutterCursor *cursor;
   int x, y;
+
+  cursor_renderer = meta_backend_get_cursor_renderer (backend);
+  if (!cursor_renderer)
+    {
+      source_area->last_cursor_matadata.set = FALSE;
+      meta_stream_source_unset_cursor_metadata (source, spa_meta_cursor);
+      return;
+    }
 
   cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
 

@@ -442,7 +442,7 @@ ensure_framebuffer (MetaStreamSource *source,
 
   if (!priv->framebuffer)
     {
-      CoglTexture *texture;
+      g_autoptr (CoglTexture) texture = NULL;
       CoglOffscreen *offscreen;
 
       texture = cogl_texture_2d_new_with_size (cogl_context,
@@ -474,6 +474,7 @@ damage_to_redraw_clip (MetaStreamSource *source,
     meta_stream_source_get_instance_private (source);
   const MtkRectangle *layout = &priv->layout;
   graphene_rect_t src_rect;
+  MtkRegion *redraw_clip;
 
   if (mtk_region_is_empty (damage))
     return mtk_region_create ();
@@ -484,15 +485,47 @@ damage_to_redraw_clip (MetaStreamSource *source,
        layout->height == priv->video_format.size.height))
     return mtk_region_copy (damage);
 
-  src_rect.origin.x = roundf ((float) layout->x *
-                              layout->width / priv->video_format.size.width);
-  src_rect.origin.y = roundf ((float) layout->y *
-                              layout->height / priv->video_format.size.height);
+  src_rect.origin.x = 0;
+  src_rect.origin.y = 0;
   src_rect.size.width = layout->width;
   src_rect.size.height = layout->height;
-  return mtk_region_crop_and_scale ((MtkRegion *) damage, &src_rect,
-                                    priv->video_format.size.width,
-                                    priv->video_format.size.height);
+  redraw_clip = mtk_region_crop_and_scale ((MtkRegion *) damage, &src_rect,
+                                           priv->video_format.size.width,
+                                           priv->video_format.size.height);
+  mtk_region_translate (redraw_clip, layout->x, layout->y);
+  return redraw_clip;
+}
+
+void
+meta_stream_source_paint_to_framebuffer_clipped (MetaStreamSource  *source,
+                                                 CoglFramebuffer   *framebuffer,
+                                                 MtkRectangle      *area,
+                                                 float              scale,
+                                                 ClutterColorState *color_state,
+                                                 MtkRegion         *damage,
+                                                 ClutterPaintFlag   paint_flags)
+{
+  MetaStream *stream = meta_stream_source_get_stream (source);
+  MetaBackend *backend = meta_stream_get_backend (stream);
+  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+  g_autoptr (MtkRegion) redraw_clip = NULL;
+  MtkRectangle extents;
+
+  extents = mtk_region_get_extents (damage);
+  if (extents.x == 0 &&
+      extents.y == 0 &&
+      extents.width >= cogl_framebuffer_get_width (framebuffer) &&
+      extents.height >= cogl_framebuffer_get_height (framebuffer))
+    paint_flags |= CLUTTER_PAINT_FLAG_CLEAR;
+
+  redraw_clip = damage_to_redraw_clip (source, damage);
+  clutter_stage_paint_to_framebuffer_clipped (stage,
+                                              framebuffer,
+                                              area,
+                                              scale,
+                                              color_state,
+                                              redraw_clip,
+                                              paint_flags);
 }
 
 gboolean
@@ -536,20 +569,17 @@ meta_stream_source_paint_to_buffer (MetaStreamSource   *source,
 
   if (!framebuffer)
     {
-      g_autoptr (MtkRegion) redraw_clip = NULL;
-
       framebuffer = ensure_framebuffer (source, cogl_context, width, height, error);
       if (!framebuffer)
         return FALSE;
 
-      redraw_clip = damage_to_redraw_clip (source, damage);
-      clutter_stage_paint_to_framebuffer_clipped (stage,
-                                                  framebuffer,
-                                                  area,
-                                                  scale,
-                                                  color_state,
-                                                  redraw_clip,
-                                                  paint_flags);
+      meta_stream_source_paint_to_framebuffer_clipped (source,
+                                                       framebuffer,
+                                                       area,
+                                                       scale,
+                                                       color_state,
+                                                       damage,
+                                                       paint_flags);
     }
 
   if (damage)
@@ -1027,6 +1057,7 @@ do_record_frame (MetaStreamSource      *source,
   struct spa_data *spa_data = &spa_buffer->datas[0];
   MetaStreamBuffer *stream_buffer;
   g_autoptr (MtkRegion) damage = NULL;
+  gboolean result;
   int buffer_age;
 
   stream_buffer = ensure_stream_buffer (buffer);
@@ -1063,8 +1094,6 @@ do_record_frame (MetaStreamSource      *source,
       damage = mtk_region_create_rectangle (&full_rect);
     }
 
-  clutter_damage_history_step (priv->damage_history);
-
   if (spa_data->data || spa_data->type == SPA_DATA_MemFd)
     {
       int width = priv->video_format.size.width;
@@ -1074,15 +1103,15 @@ do_record_frame (MetaStreamSource      *source,
       COGL_TRACE_BEGIN_SCOPED (RecordToBuffer,
                                "Meta::StreamSource::record_to_buffer()");
 
-      return meta_stream_source_record_to_buffer (source,
-                                                  flags,
-                                                  paint_phase,
-                                                  width,
-                                                  height,
-                                                  stride,
-                                                  spa_data->data,
-                                                  damage,
-                                                  error);
+      result = meta_stream_source_record_to_buffer (source,
+                                                    flags,
+                                                    paint_phase,
+                                                    width,
+                                                    height,
+                                                    stride,
+                                                    spa_data->data,
+                                                    damage,
+                                                    error);
     }
   else if (spa_data->type == SPA_DATA_DmaBuf)
     {
@@ -1091,7 +1120,6 @@ do_record_frame (MetaStreamSource      *source,
                              GINT_TO_POINTER (spa_data->fd));
       CoglFramebuffer *dmabuf_fbo =
         cogl_dma_buf_handle_get_framebuffer (dmabuf_handle);
-      gboolean result;
 
       COGL_TRACE_BEGIN_SCOPED (RecordToFramebuffer,
                                "Meta::StreamSource::record_to_framebuffer()");
@@ -1104,13 +1132,18 @@ do_record_frame (MetaStreamSource      *source,
 
       if (result)
         maybe_set_sync_points (source, spa_buffer);
-
-      return result;
+    }
+  else
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   "Unknown SPA buffer type %u", spa_data->type);
+      return FALSE;
     }
 
-  g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
-               "Unknown SPA buffer type %u", spa_data->type);
-  return FALSE;
+  if (result)
+    clutter_damage_history_step (priv->damage_history);
+
+  return result;
 }
 
 gboolean
@@ -1158,6 +1191,7 @@ maybe_add_damaged_regions_metadata (MetaStreamSource  *source,
       meta_region = spa_meta_first (spa_meta_video_damage);
       meta_region->region = SPA_REGION (extents.x, extents.y,
                                         extents.width, extents.height);
+      meta_region++;
     }
   else
     {
@@ -1165,17 +1199,16 @@ maybe_add_damaged_regions_metadata (MetaStreamSource  *source,
         {
           MtkRectangle rect;
 
-          rect = mtk_region_get_rectangle (damage, i);
+          if (i == n_rectangles)
+            break;
+
+          rect = mtk_region_get_rectangle (damage, i++);
           meta_region->region = SPA_REGION (rect.x, rect.y,
                                             rect.width, rect.height);
-
-          if (++i == n_rectangles)
-            break;
         }
     }
 
   /* Set invalid region to mark end of array */
-  meta_region++;
   if (spa_meta_check (meta_region, spa_meta_video_damage))
     meta_region->region = SPA_REGION (0, 0, 0, 0);
 }
@@ -1183,30 +1216,26 @@ maybe_add_damaged_regions_metadata (MetaStreamSource  *source,
 MetaStreamRecordResult
 meta_stream_source_record_frame (MetaStreamSource     *source,
                                  MetaStreamRecordFlag  flags,
-                                 MetaStreamPaintPhase  paint_phase,
-                                 const MtkRegion      *redraw_clip)
+                                 MetaStreamPaintPhase  paint_phase)
 {
   int64_t now_us = g_get_monotonic_time ();
 
   return meta_stream_source_record_frame_with_timestamp (source,
                                                          flags,
                                                          paint_phase,
-                                                         redraw_clip,
                                                          now_us);
 }
 
 MetaStreamRecordResult
 meta_stream_source_maybe_record_frame (MetaStreamSource     *source,
                                        MetaStreamRecordFlag  flags,
-                                       MetaStreamPaintPhase  paint_phase,
-                                       const MtkRegion      *redraw_clip)
+                                       MetaStreamPaintPhase  paint_phase)
 {
   int64_t now_us = g_get_monotonic_time ();
 
   return meta_stream_source_maybe_record_frame_with_timestamp (source,
                                                                flags,
                                                                paint_phase,
-                                                               redraw_clip,
                                                                now_us);
 }
 
@@ -1324,14 +1353,17 @@ dequeue_pw_buffer (MetaStreamSource  *source,
 
 static void
 queue_pw_buffer (MetaStreamSource *source,
-                 struct pw_buffer *buffer)
+                 struct pw_buffer *buffer,
+                 gboolean          bump_buffer_age)
 {
   MetaStreamSourcePrivate *priv =
     meta_stream_source_get_instance_private (source);
   MetaStreamBuffer *stream_buffer;
 
   stream_buffer = ensure_stream_buffer (buffer);
-  stream_buffer->age_sequence = priv->buffer_age_counter++;
+
+  if (bump_buffer_age)
+    stream_buffer->age_sequence = priv->buffer_age_counter++;
 
   pw_stream_queue_buffer (priv->pipewire_stream, buffer);
 }
@@ -1344,23 +1376,25 @@ redraw_clip_to_damage (MetaStreamSource *source,
     meta_stream_source_get_instance_private (source);
   const MtkRectangle *layout = &priv->layout;
   graphene_rect_t src_rect;
+  g_autoptr (MtkRegion) damage = NULL;
 
   if (mtk_region_is_empty (redraw_clip))
     return mtk_region_create ();
+
+  damage = mtk_region_copy (redraw_clip);
 
   if (mtk_rectangle_is_empty (layout) ||
       (layout->x == 0 && layout->y == 0 &&
        layout->width == priv->video_format.size.width &&
        layout->height == priv->video_format.size.height))
-    return mtk_region_copy (redraw_clip);
+    return g_steal_pointer (&damage);
 
-  src_rect.origin.x = roundf ((float) -layout->x *
-                              priv->video_format.size.width / layout->width);
-  src_rect.origin.y = roundf ((float) -layout->y *
-                              priv->video_format.size.height / layout->height);
+  mtk_region_translate (damage, -layout->x, -layout->y);
+  src_rect.origin.x = 0;
+  src_rect.origin.y = 0;
   src_rect.size.width = priv->video_format.size.width;
   src_rect.size.height = priv->video_format.size.height;
-  return mtk_region_crop_and_scale ((MtkRegion *) redraw_clip, &src_rect,
+  return mtk_region_crop_and_scale (damage, &src_rect,
                                     layout->width, layout->height);
 }
 
@@ -1402,11 +1436,19 @@ meta_stream_source_accumulate_damage (MetaStreamSource     *source,
     priv->damage = g_steal_pointer (&damage);
 }
 
+gboolean
+meta_stream_source_has_damage (MetaStreamSource *source)
+{
+  MetaStreamSourcePrivate *priv =
+    meta_stream_source_get_instance_private (source);
+
+  return priv->damage && !mtk_region_is_empty (priv->damage);
+}
+
 MetaStreamRecordResult
 meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
                                                 MetaStreamRecordFlag  flags,
                                                 MetaStreamPaintPhase  paint_phase,
-                                                const MtkRegion      *redraw_clip,
                                                 int64_t               frame_timestamp_us)
 {
   MetaStreamSourcePrivate *priv =
@@ -1426,8 +1468,6 @@ meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
   g_return_val_if_fail (pw_stream_get_state (priv->pipewire_stream, NULL) ==
                         PW_STREAM_STATE_STREAMING,
                         META_STREAM_RECORD_RESULT_RECORDED_NOTHING);
-
-  meta_stream_source_accumulate_damage (source, flags, redraw_clip);
 
   meta_topic (META_DEBUG_SCREEN_CAST, "Recording %s frame on stream %u",
               flags & META_STREAM_RECORD_FLAG_CURSOR_ONLY ?
@@ -1457,7 +1497,7 @@ meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
       if (header)
         header->flags = SPA_META_HEADER_FLAG_CORRUPTED;
 
-      queue_pw_buffer (source, buffer);
+      queue_pw_buffer (source, buffer, FALSE);
       return record_result;
     }
 
@@ -1465,16 +1505,8 @@ meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
     {
       if (priv->damage)
         damage = mtk_region_ref (priv->damage);
-
-      if (!damage)
-        {
-          MtkRectangle full_rect;
-
-          full_rect.x = full_rect.y = 0;
-          full_rect.width = priv->video_format.size.width;
-          full_rect.height = priv->video_format.size.height;
-          damage = mtk_region_create_rectangle (&full_rect);
-        }
+      else
+        damage = mtk_region_create ();
 
       if (do_record_frame (source, flags, paint_phase, buffer, damage, &error))
         {
@@ -1510,6 +1542,7 @@ meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
             }
 
           record_result |= META_STREAM_RECORD_RESULT_RECORDED_FRAME;
+          g_clear_pointer (&priv->damage, mtk_region_unref);
         }
       else
         {
@@ -1527,14 +1560,6 @@ meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
     {
       spa_data->chunk->size = 0;
       spa_data->chunk->flags = SPA_CHUNK_FLAG_CORRUPTED;
-    }
-
-  if (spa_data->chunk->flags == SPA_CHUNK_FLAG_CORRUPTED)
-    {
-      g_clear_pointer (&damage, mtk_region_unref);
-      damage = mtk_region_create ();
-      do_record_frame (source, flags, paint_phase, buffer, damage, &error);
-      maybe_add_damaged_regions_metadata (source, spa_buffer, damage);
     }
 
   record_result |= maybe_record_cursor (source, spa_buffer);
@@ -1556,7 +1581,9 @@ meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
       meta_topic (META_DEBUG_SCREEN_CAST, "Queuing unsequenced PipeWire buffer");
     }
 
-  queue_pw_buffer (source, buffer);
+  queue_pw_buffer (source,
+                   buffer,
+                   !(spa_data->chunk->flags & SPA_CHUNK_FLAG_CORRUPTED));
 
   return record_result;
 }
@@ -1565,7 +1592,6 @@ MetaStreamRecordResult
 meta_stream_source_maybe_record_frame_with_timestamp (MetaStreamSource     *source,
                                                       MetaStreamRecordFlag  flags,
                                                       MetaStreamPaintPhase  paint_phase,
-                                                      const MtkRegion      *redraw_clip,
                                                       int64_t               frame_timestamp_us)
 {
   MetaStreamSourcePrivate *priv =
@@ -1604,7 +1630,6 @@ meta_stream_source_maybe_record_frame_with_timestamp (MetaStreamSource     *sour
                       "Skipped recording frame on stream %u, too early",
                       priv->node_id);
           meta_stream_source_queue_follow_up (source, flags);
-          meta_stream_source_accumulate_damage (source, flags, redraw_clip);
           return record_result;
         }
     }
@@ -1612,7 +1637,6 @@ meta_stream_source_maybe_record_frame_with_timestamp (MetaStreamSource     *sour
   return meta_stream_source_record_frame_with_timestamp (source,
                                                          flags,
                                                          paint_phase,
-                                                         redraw_clip,
                                                          frame_timestamp_us);
 }
 
@@ -3307,7 +3331,7 @@ meta_stream_source_queue_empty_buffer (MetaStreamSource *source)
                   buffer->buffer);
     }
 
-  queue_pw_buffer (source, buffer);
+  queue_pw_buffer (source, buffer, FALSE);
 }
 
 ClutterColorState *

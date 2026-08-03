@@ -54,6 +54,23 @@ struct _ClutterCursorClass
 
   void (* prepare_at) (ClutterCursor *cursor,
                        float          best_scale,
-                       int            x,
-                       int            y);
+                       float          x,
+                       float          y);
 };
+
+CLUTTER_EXPORT
+const char * clutter_cursor_type_to_name (ClutterCursorType cursor);
+
+CLUTTER_EXPORT
+ClutterCursorType clutter_cursor_get_cursor_type (ClutterCursor *cursor);
+
+CLUTTER_EXPORT
+void clutter_cursor_emit_texture_changed (ClutterCursor *cursor);
+
+CLUTTER_EXPORT
+void clutter_cursor_set_viewport_dst_size (ClutterCursor *cursor,
+                                           int            dst_width,
+                                           int            dst_height);
+
+CLUTTER_EXPORT
+void clutter_cursor_reset_viewport_dst_size (ClutterCursor *cursor);

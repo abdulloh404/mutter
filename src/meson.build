@@ -13,7 +13,6 @@ mutter_lib_deps = [
 ]
 
 mutter_pkg_deps = [
-  cairo_dep,
   gio_unix_dep,
   glib_dep,
   gsettings_desktop_schemas_dep,
@@ -101,6 +100,7 @@ if have_xwayland
   ]
 
   mutter_pkg_private_deps += [
+    cairo_dep,
     xrandr_dep,
     xinerama_dep,
     xext_dep,
@@ -162,16 +162,21 @@ mutter_sources = [
   'backends/meta-color-profile.h',
   'backends/meta-color-store.c',
   'backends/meta-color-store.h',
+  'backends/meta-clipboard-session.c',
+  'backends/meta-clipboard-session.h',
   'backends/meta-connector.c',
   'backends/meta-connector.h',
   'backends/meta-crtc-mode.c',
   'backends/meta-crtc-mode.h',
   'backends/meta-crtc.c',
   'backends/meta-crtc.h',
+  'backends/meta-cursor.c',
   'backends/meta-cursor-renderer.c',
   'backends/meta-cursor-renderer.h',
   'backends/meta-cursor-xcursor.c',
   'backends/meta-cursor-xcursor.h',
+  'backends/meta-cursor-theme.c',
+  'backends/meta-cursor-theme.h',
   'backends/meta-cursor-tracker.c',
   'backends/meta-cursor-tracker-private.h',
   'backends/meta-dbus-access-checker.c',
@@ -262,6 +267,8 @@ mutter_sources = [
   'compositor/meta-background-actor.c',
   'compositor/meta-background-content.c',
   'compositor/meta-background-content-private.h',
+  'compositor/meta-background-effect.c',
+  'compositor/meta-background-effect.h',
   'compositor/meta-background.c',
   'compositor/meta-background-group.c',
   'compositor/meta-background-image.c',
@@ -290,6 +297,8 @@ mutter_sources = [
   'compositor/meta-shaped-texture-private.h',
   'compositor/meta-surface-actor.c',
   'compositor/meta-surface-actor.h',
+  'compositor/meta-surface-content.c',
+  'compositor/meta-surface-content.h',
   'compositor/meta-texture-mipmap.c',
   'compositor/meta-texture-mipmap.h',
   'compositor/meta-window-actor.c',
@@ -442,8 +451,6 @@ endif
 
 if have_remote_desktop
   mutter_sources += [
-    'backends/meta-clipboard-session.c',
-    'backends/meta-clipboard-session.h',
     'backends/meta-eis.c',
     'backends/meta-eis.h',
     'backends/meta-eis-client.c',
@@ -506,6 +513,8 @@ mutter_sources += [
   'wayland/meta-wayland-activation.h',
   'wayland/meta-wayland-actor-surface.c',
   'wayland/meta-wayland-actor-surface.h',
+  'wayland/meta-wayland-background-effect.c',
+  'wayland/meta-wayland-background-effect.h',
   'wayland/meta-wayland-buffer.c',
   'wayland/meta-wayland-buffer.h',
   'wayland/meta-wayland.c',
@@ -763,8 +772,6 @@ mutter_sources += [
   'backends/native/meta-render-device-surfaceless.h',
   'backends/native/meta-render-device.c',
   'backends/native/meta-render-device.h',
-  'backends/native/meta-renderer-context-egl.c',
-  'backends/native/meta-renderer-context-egl-private.h',
   'backends/native/meta-renderer-display-egl.c',
   'backends/native/meta-renderer-display-egl-private.h',
   'backends/native/meta-renderer-egl.c',
@@ -855,6 +862,11 @@ dbus_interfaces = [
     'prefix': 'org.freedesktop.a11y',
   },
   {
+    'name': 'meta-dbus-clipboard',
+    'interface': 'org.gnome.Mutter.Clipboard.xml',
+    'prefix': 'org.gnome.Mutter.',
+  },
+  {
     'name': 'meta-dbus-display-config',
     'interface': 'org.gnome.Mutter.DisplayConfig.xml',
     'prefix': 'org.gnome.Mutter.',
@@ -939,11 +951,6 @@ if have_remote_desktop
       'interface': 'org.gnome.Mutter.ScreenCast.xml',
       'prefix': 'org.gnome.Mutter.',
     },
-    {
-      'name': 'meta-dbus-clipboard',
-      'interface': 'org.gnome.Mutter.Clipboard.xml',
-      'prefix': 'org.gnome.Mutter.',
-    },
   ]
 endif
 
@@ -1023,6 +1030,7 @@ wayland_protocols = [
   ['commit-timing', 'staging', 1, ],
   ['cursor-shape', 'staging', 1, ],
   ['drm-lease', 'staging', 1, ],
+  ['ext-background-effect', 'staging', 1, ],
   ['fractional-scale', 'staging', 1, ],
   ['fifo', 'staging', 1, ],
   ['gtk-shell', 'private', ],
@@ -1036,7 +1044,6 @@ wayland_protocols = [
   ['presentation-time', 'stable', ],
   ['primary-selection', 'unstable', 1, ],
   ['relative-pointer', 'unstable', 1, ],
-  ['session-management-v1', 'private', ],
   ['single-pixel-buffer', 'staging', 1, ],
   ['tablet', 'stable', 2, ],
   ['text-input', 'unstable', 3, ],
@@ -1056,6 +1063,16 @@ if have_xwayland
   wayland_protocols += [
     ['mutter-x11-interop', 'private', ],
     ['xwayland-keyboard-grab', 'unstable', 1, ],
+  ]
+endif
+
+if wayland_protocols_dep.version().version_compare('>=1.48')
+  wayland_protocols += [
+    ['xdg-session-management', 'staging', 1, ],
+  ]
+else
+  wayland_protocols += [
+    ['xdg-session-management-v1', 'private', 1, ],
   ]
 endif
 
@@ -1211,6 +1228,7 @@ pkg.generate(libmutter,
   version: meson.project_version(),
   variables: [
     'apiversion=' + libmutter_api_version,
+    'pkglibdir=' + pkglibdir,
     'girdir=${libdir}/mutter-' + libmutter_api_version,
     'typelibdir=${libdir}/mutter-' + libmutter_api_version,
     'have_xwayland=@0@'.format(have_xwayland),

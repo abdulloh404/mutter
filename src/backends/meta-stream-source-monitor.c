@@ -31,6 +31,7 @@
 #include "backends/meta-stream.h"
 #include "backends/meta-stage-private.h"
 #include "clutter/clutter.h"
+#include "clutter/clutter-color-state.h"
 #include "clutter/clutter-mutter.h"
 #include "core/boxes-private.h"
 #include "core/meta-debug-control-private.h"
@@ -134,18 +135,12 @@ maybe_record_frame_on_idle (gpointer user_data)
   MetaStreamSource *source = META_STREAM_SOURCE (source_monitor);
   MetaStreamPaintPhase paint_phase;
   MetaStreamRecordFlag flags;
-  MtkRectangle empty_rect;
-  g_autoptr (MtkRegion) empty_region = NULL;
 
   source_monitor->maybe_record_idle_id = 0;
 
   flags = META_STREAM_RECORD_FLAG_NONE;
   paint_phase = META_STREAM_PAINT_PHASE_DETACHED;
-  empty_rect.x = empty_rect.y = 0;
-  empty_rect.width = empty_rect.height = 0;
-  empty_region = mtk_region_create_rectangle (&empty_rect);
-  meta_stream_source_maybe_record_frame (source, flags, paint_phase,
-                                                  empty_region);
+  meta_stream_source_maybe_record_frame (source, flags, paint_phase);
 }
 
 static void
@@ -179,15 +174,11 @@ stage_painted (MetaStage        *stage,
         meta_stream_source_maybe_record_frame_with_timestamp (source,
                                                               flags,
                                                               paint_phase,
-                                                              redraw_clip,
                                                               presentation_time_us);
     }
 
   if (!(record_result & META_STREAM_RECORD_RESULT_RECORDED_FRAME))
     {
-      meta_stream_source_accumulate_damage (source,
-                                            flags,
-                                            redraw_clip);
       source_monitor->maybe_record_idle_id = g_idle_add_once (maybe_record_frame_on_idle,
                                                            source);
       g_source_set_name_by_id (source_monitor->maybe_record_idle_id,
@@ -206,8 +197,10 @@ before_stage_painted (MetaStage        *stage,
     META_STREAM_SOURCE_MONITOR (user_data);
   MetaStreamSource *source = META_STREAM_SOURCE (source_monitor);
   MetaStreamPaintPhase paint_phase;
-  MetaStreamRecordFlag flags;
+  MetaStreamRecordFlag flags = META_STREAM_RECORD_FLAG_NONE;
   int64_t presentation_time_us;
+
+  meta_stream_source_accumulate_damage (source, flags, redraw_clip);
 
   if (source_monitor->maybe_record_idle_id)
     return;
@@ -222,12 +215,10 @@ before_stage_painted (MetaStage        *stage,
                                                      &presentation_time_us))
     presentation_time_us = g_get_monotonic_time ();
 
-  flags = META_STREAM_RECORD_FLAG_NONE;
   paint_phase = META_STREAM_PAINT_PHASE_PRE_PAINT;
   meta_stream_source_maybe_record_frame_with_timestamp (source,
                                                         flags,
                                                         paint_phase,
-                                                        redraw_clip,
                                                         presentation_time_us);
 }
 
@@ -241,7 +232,7 @@ is_cursor_in_stream (MetaStreamSourceMonitor *source_monitor)
   MetaLogicalMonitor *logical_monitor;
   MtkRectangle logical_monitor_layout;
   graphene_rect_t logical_monitor_rect;
-  ClutterCursor *cursor;
+  ClutterCursor *cursor = NULL;
 
   monitor = get_monitor (source_monitor);
   logical_monitor = meta_monitor_get_logical_monitor (monitor);
@@ -249,7 +240,9 @@ is_cursor_in_stream (MetaStreamSourceMonitor *source_monitor)
   logical_monitor_rect =
     mtk_rectangle_to_graphene_rect (&logical_monitor_layout);
 
-  cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
+  if (cursor_renderer)
+    cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
+
   if (cursor)
     {
       graphene_rect_t cursor_rect;
@@ -304,11 +297,13 @@ sync_cursor_state (MetaStreamSourceMonitor *source_monitor)
   if (is_redraw_queued (source_monitor))
     return;
 
-  flags = META_STREAM_RECORD_FLAG_CURSOR_ONLY;
+  if (meta_stream_source_has_damage (source))
+    flags = META_STREAM_RECORD_FLAG_NONE;
+  else
+    flags = META_STREAM_RECORD_FLAG_CURSOR_ONLY;
+
   paint_phase = META_STREAM_PAINT_PHASE_DETACHED;
-  meta_stream_source_maybe_record_frame (source, flags,
-                                         paint_phase,
-                                         NULL);
+  meta_stream_source_maybe_record_frame (source, flags, paint_phase);
 }
 
 static void
@@ -591,7 +586,7 @@ meta_stream_source_monitor_record_to_buffer (MetaStreamSource      *source,
                                              framebuffer,
                                              &logical_monitor->rect, scale,
                                              width, height, stride, data,
-                                             COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
+                                             COGL_PIXEL_FORMAT_ARGB32_NATIVE,
                                              damage,
                                              error);
 }
@@ -653,10 +648,10 @@ ensure_blending_pipeline (MetaStreamSourceMonitor  *source_monitor,
   cogl_pipeline_set_layer_texture (pipeline, 0,
                                    cogl_offscreen_get_texture (offscreen));
 
-  clutter_color_state_add_pipeline_transform (blending_color_state,
-                                              target_color_state,
-                                              pipeline,
-                                              CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE);
+  clutter_color_pipeline_shader_set_color_state (pipeline,
+                                                 blending_color_state,
+                                                 target_color_state,
+                                                 CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE);
 
   g_set_object (&source_monitor->blending_pipeline, g_steal_pointer (&pipeline));
   g_set_object (&source_monitor->blending_framebuffer,
@@ -677,7 +672,6 @@ meta_stream_source_monitor_record_to_framebuffer (MetaStreamSource      *source,
   MetaStream *stream = meta_stream_source_get_stream (source);
   MetaBackend *backend = get_backend (source_monitor);
   MetaRenderer *renderer = meta_backend_get_renderer (backend);
-  ClutterStage *stage = get_stage (source_monitor);
   MetaMonitor *monitor;
   MetaLogicalMonitor *logical_monitor;
   MetaRendererView *renderer_view;
@@ -797,7 +791,7 @@ stage_paint:
     {
       MetaContext *context = meta_backend_get_context (backend);
       MetaDebugControl *debug_control = meta_context_get_debug_control (context);
-      ClutterPaintFlag paint_flags = CLUTTER_PAINT_FLAG_CLEAR;
+      ClutterPaintFlag paint_flags = CLUTTER_PAINT_FLAG_NONE;
       ClutterColorState *blending_color_state;
       gboolean force_linear;
 
@@ -832,13 +826,13 @@ stage_paint:
                                          error))
             return FALSE;
 
-          clutter_stage_paint_to_framebuffer_clipped (stage,
-                                                      blending_framebuffer,
-                                                      &logical_monitor_layout,
-                                                      view_scale,
-                                                      blending_color_state,
-                                                      damage,
-                                                      paint_flags);
+          meta_stream_source_paint_to_framebuffer_clipped (source,
+                                                           blending_framebuffer,
+                                                           &logical_monitor_layout,
+                                                           view_scale,
+                                                           blending_color_state,
+                                                           damage,
+                                                           paint_flags);
           cogl_framebuffer_draw_textured_rectangle (framebuffer,
                                                     blending_pipeline,
                                                     -1, 1, 1, -1,
@@ -847,13 +841,13 @@ stage_paint:
         }
       else
         {
-          clutter_stage_paint_to_framebuffer_clipped (stage,
-                                                      framebuffer,
-                                                      &logical_monitor_layout,
-                                                      view_scale,
-                                                      target_color_state,
-                                                      damage,
-                                                      paint_flags);
+          meta_stream_source_paint_to_framebuffer_clipped (source,
+                                                           framebuffer,
+                                                           &logical_monitor_layout,
+                                                           view_scale,
+                                                           target_color_state,
+                                                           damage,
+                                                           paint_flags);
         }
     }
 
@@ -973,10 +967,17 @@ meta_stream_source_monitor_set_cursor_metadata (MetaStreamSource       *source,
 {
   MetaStreamSourceMonitor *source_monitor = META_STREAM_SOURCE_MONITOR (source);
   MetaBackend *backend = get_backend (source_monitor);
-  MetaCursorRenderer *cursor_renderer =
-    meta_backend_get_cursor_renderer (backend);
+  MetaCursorRenderer *cursor_renderer;
   ClutterCursor *cursor;
   int x, y;
+
+  cursor_renderer = meta_backend_get_cursor_renderer (backend);
+  if (!cursor_renderer)
+    {
+      source_monitor->last_cursor_matadata.set = FALSE;
+      meta_stream_source_unset_cursor_metadata (source, spa_meta_cursor);
+      return;
+    }
 
   cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
 

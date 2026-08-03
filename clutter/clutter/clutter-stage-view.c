@@ -24,6 +24,8 @@
 
 #include <math.h>
 
+#include "clutter/clutter-color-pipeline-shader.h"
+#include "clutter/clutter-color-state.h"
 #include "clutter/clutter-context-private.h"
 #include "clutter/clutter-damage-history.h"
 #include "clutter/clutter-frame-clock.h"
@@ -184,6 +186,9 @@ ensure_stage_view_offscreen (ClutterStageView *view)
   if (priv->offscreen)
     return;
 
+  clutter_stage_view_invalidate_projection (view);
+  clutter_stage_view_invalidate_viewport (view);
+
   required_format = clutter_color_state_required_format (priv->color_state);
 
   if (required_format <= CLUTTER_ENCODING_REQUIRED_FORMAT_UINT8)
@@ -259,10 +264,10 @@ ensure_stage_view_offscreen_pipeline (ClutterStageView *view)
       cogl_pipeline_set_layer_matrix (pipeline, 0, &matrix);
     }
 
-  clutter_color_state_add_pipeline_transform (priv->color_state,
-                                              priv->output_color_state,
-                                              pipeline,
-                                              CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE);
+  clutter_color_pipeline_shader_set_color_state (pipeline,
+                                                 priv->color_state,
+                                                 priv->output_color_state,
+                                                 CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE);
 
   g_set_object (&priv->offscreen_pipeline, g_steal_pointer (&pipeline));
 }
@@ -294,8 +299,9 @@ clutter_stage_view_invalidate_offscreen (ClutterStageView *view)
     }
 
   if (priv->transform == MTK_MONITOR_TRANSFORM_NORMAL &&
-      !clutter_color_state_needs_mapping (priv->color_state,
-                                          priv->output_color_state))
+      !clutter_color_pipeline_shader_needs_color_state (priv->color_state,
+                                                        priv->output_color_state,
+                                                        CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE))
     {
       g_clear_object (&priv->offscreen_pipeline);
       g_clear_object (&priv->offscreen);
@@ -304,6 +310,7 @@ clutter_stage_view_invalidate_offscreen (ClutterStageView *view)
     }
 
   g_clear_object (&priv->offscreen_pipeline);
+  g_clear_object (&priv->offscreen);
 
   if (priv->ensure_offscreen_idle_id != 0)
     return;
@@ -361,10 +368,8 @@ clutter_stage_view_ensure_color_states (ClutterStageView *view)
     clutter_stage_view_get_instance_private (view);
   ClutterContext *context =
     clutter_actor_get_context (CLUTTER_ACTOR (priv->stage));
-  ClutterColorManager *color_manager =
-    clutter_context_get_color_manager (context);
   ClutterColorState *color_state =
-    clutter_color_manager_get_default_color_state (color_manager);
+    clutter_context_get_default_color_state (context);
 
   if (!priv->color_state)
     {

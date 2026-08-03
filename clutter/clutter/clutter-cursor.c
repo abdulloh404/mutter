@@ -21,6 +21,7 @@
 
 #include "clutter-color-state.h"
 #include "clutter-cursor-private.h"
+#include "clutter-enum-types.h"
 
 #include "cogl/cogl.h"
 
@@ -28,6 +29,7 @@ enum
 {
   PROP_0,
   PROP_COLOR_STATE,
+  PROP_CURSOR_TYPE,
   N_PROPS
 };
 
@@ -52,6 +54,7 @@ typedef struct _ClutterCursorPrivate
   gboolean has_viewport_dst_size;
   int viewport_dst_width;
   int viewport_dst_height;
+  ClutterCursorType cursor_type;
 
   ClutterColorState *color_state;
 } ClutterCursorPrivate;
@@ -238,8 +241,8 @@ clutter_cursor_get_viewport_dst_size (ClutterCursor *cursor,
 void
 clutter_cursor_prepare_at (ClutterCursor   *cursor,
                            float            best_scale,
-                           int              x,
-                           int              y)
+                           float            x,
+                           float            y)
 {
   ClutterCursorClass *cursor_class = CLUTTER_CURSOR_GET_CLASS (cursor);
 
@@ -299,6 +302,9 @@ clutter_cursor_set_property (GObject      *object,
     case PROP_COLOR_STATE:
       g_set_object (&priv->color_state, g_value_get_object (value));
       break;
+    case PROP_CURSOR_TYPE:
+      priv->cursor_type = g_value_get_enum (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -319,6 +325,13 @@ clutter_cursor_class_init (ClutterCursorClass *klass)
                          G_PARAM_WRITABLE |
                          G_PARAM_CONSTRUCT_ONLY |
                          G_PARAM_STATIC_STRINGS);
+  obj_props[PROP_CURSOR_TYPE] =
+    g_param_spec_enum ("cursor-type", NULL, NULL,
+                       CLUTTER_TYPE_CURSOR_TYPE,
+                       CLUTTER_CURSOR_INHERIT,
+                       G_PARAM_WRITABLE |
+                       G_PARAM_CONSTRUCT_ONLY |
+                       G_PARAM_STATIC_STRINGS);
 
   g_object_class_install_properties (object_class, N_PROPS, obj_props);
 
@@ -343,4 +356,99 @@ void
 clutter_cursor_emit_texture_changed (ClutterCursor *cursor)
 {
   g_signal_emit (cursor, signals[TEXTURE_CHANGED], 0);
+}
+
+ClutterCursorType
+clutter_cursor_get_cursor_type (ClutterCursor *cursor)
+{
+  ClutterCursorPrivate *priv =
+    clutter_cursor_get_instance_private (cursor);
+
+  return priv->cursor_type;
+}
+
+const char *
+clutter_cursor_type_to_name (ClutterCursorType cursor)
+{
+  switch (cursor)
+    {
+    case CLUTTER_CURSOR_DEFAULT:
+      return "default";
+    case CLUTTER_CURSOR_CONTEXT_MENU:
+      return "context-menu";
+    case CLUTTER_CURSOR_HELP:
+      return "help";
+    case CLUTTER_CURSOR_POINTER:
+      return "pointer";
+    case CLUTTER_CURSOR_PROGRESS:
+      return "progress";
+    case CLUTTER_CURSOR_WAIT:
+      return "wait";
+    case CLUTTER_CURSOR_CELL:
+      return "cell";
+    case CLUTTER_CURSOR_CROSSHAIR:
+      return "crosshair";
+    case CLUTTER_CURSOR_TEXT:
+      return "text";
+    case CLUTTER_CURSOR_VERTICAL_TEXT:
+      return "vertical-text";
+    case CLUTTER_CURSOR_ALIAS:
+      return "alias";
+    case CLUTTER_CURSOR_COPY:
+      return "copy";
+    case CLUTTER_CURSOR_MOVE:
+      return "move";
+    case CLUTTER_CURSOR_NO_DROP:
+      return "no-drop";
+    case CLUTTER_CURSOR_NOT_ALLOWED:
+      return "not-allowed";
+    case CLUTTER_CURSOR_GRAB:
+      return "grab";
+    case CLUTTER_CURSOR_GRABBING:
+      return "grabbing";
+    case CLUTTER_CURSOR_E_RESIZE:
+      return "e-resize";
+    case CLUTTER_CURSOR_N_RESIZE:
+      return "n-resize";
+    case CLUTTER_CURSOR_NE_RESIZE:
+      return "ne-resize";
+    case CLUTTER_CURSOR_NW_RESIZE:
+      return "nw-resize";
+    case CLUTTER_CURSOR_S_RESIZE:
+      return "s-resize";
+    case CLUTTER_CURSOR_SE_RESIZE:
+      return "se-resize";
+    case CLUTTER_CURSOR_SW_RESIZE:
+      return "sw-resize";
+    case CLUTTER_CURSOR_W_RESIZE:
+      return "w-resize";
+    case CLUTTER_CURSOR_EW_RESIZE:
+      return "ew-resize";
+    case CLUTTER_CURSOR_NS_RESIZE:
+      return "ns-resize";
+    case CLUTTER_CURSOR_NESW_RESIZE:
+      return "nesw-resize";
+    case CLUTTER_CURSOR_NWSE_RESIZE:
+      return "nwse-resize";
+    case CLUTTER_CURSOR_COL_RESIZE:
+      return "col-resize";
+    case CLUTTER_CURSOR_ROW_RESIZE:
+      return "row-resize";
+    case CLUTTER_CURSOR_ALL_SCROLL:
+      return "all-scroll";
+    case CLUTTER_CURSOR_ZOOM_IN:
+      return "zoom-in";
+    case CLUTTER_CURSOR_ZOOM_OUT:
+      return "zoom-out";
+    case CLUTTER_CURSOR_DND_ASK:
+      return "dnd-ask";
+    case CLUTTER_CURSOR_ALL_RESIZE:
+      return "all-resize";
+    case CLUTTER_CURSOR_INHERIT:
+    case CLUTTER_CURSOR_NONE:
+      break;
+    }
+
+  g_assert_not_reached ();
+  return NULL;
 }
