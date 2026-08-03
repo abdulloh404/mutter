@@ -1,4 +1,4 @@
-mutter (51~beta-1) UNRELEASED; urgency=medium
+mutter (51~beta-1) experimental; urgency=medium
 
   [ Daniel van Vugt ]
   * New upstream release 51.alpha
@@ -18,13 +18,18 @@ mutter (51~beta-1) UNRELEASED; urgency=medium
     - libmutter-51-0.symbols
     - libmutter-test-51.symbols
 
+  [ Jeremy Bícha ]
+  * New upstream release
+  * Break gnome-shell versions older than 51 beta
+  * debian/libmutter-51-0.symbols: Update
+  * Refresh patches
+  * Update debhelper compat to 14
+  * Update minimum gsettings-desktop-schemas
+
   [ Simon McVittie ]
   * Merge packaging from unstable
 
-  [ Jeremy Bícha ]
-  * New upstream release
-
- -- Jeremy Bícha <jbicha@ubuntu.com>  Mon, 03 Aug 2026 06:09:03 +0200
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Mon, 03 Aug 2026 12:07:04 +0200
 
 mutter (50.3-1) unstable; urgency=medium
 
