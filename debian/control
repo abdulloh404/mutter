@@ -186,7 +186,6 @@ Package: libmutter-51-0
 Section: libs
 Architecture: linux-any
 Multi-Arch: same
-Pre-Depends: ${misc:Pre-Depends}
 Depends: adwaita-icon-theme,
          gsettings-desktop-schemas (>= 51~alpha),
          mutter-common (>= 50~beta),
