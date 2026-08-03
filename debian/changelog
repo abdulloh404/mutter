@@ -1,5 +1,6 @@
-mutter (50.3-1) UNRELEASED; urgency=medium
+mutter (50.3-1) unstable; urgency=medium
 
+  * Team upload
   * New upstream stable release
   * d/patches: Refresh
     - d/p/wayland-Only-schedule-a-single-cursor-location-update.patch,
@@ -7,7 +8,7 @@ mutter (50.3-1) UNRELEASED; urgency=medium
       d/p/clutter-Fix-build-with-pango-master.patch:
       Drop, applied upstream
 
- -- Simon McVittie <smcv@debian.org>  Sun, 02 Aug 2026 18:06:14 +0100
+ -- Simon McVittie <smcv@debian.org>  Mon, 03 Aug 2026 10:51:53 +0100
 
 mutter (50.2-4) unstable; urgency=medium
 
