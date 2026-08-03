@@ -20,7 +20,6 @@ export MUTTER_SONAME
 	dh $@
 
 CONFFLAGS = \
-	-Dauto_features=enabled \
 	-Dremote_desktop=true
 
 # Update the cogl_trace architectures in the symbols file to match this list:
