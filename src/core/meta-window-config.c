@@ -41,13 +41,15 @@ struct _MetaWindowConfig
 
   gboolean is_fullscreen;
 
-  gboolean maximized_horizontally;
-  gboolean maximized_vertically;
+  MetaMaximizeFlags maximize_flags;
 
   MetaTileMode tile_mode;
   int tile_monitor_number;
   double tile_hfraction;
   MetaWindow *tile_match;
+
+  MtkRectangle saved_rect;
+  gboolean has_saved_rect;
 };
 
 G_DEFINE_FINAL_TYPE (MetaWindowConfig, meta_window_config, G_TYPE_OBJECT)
@@ -239,7 +241,7 @@ meta_window_config_is_maximized (MetaWindowConfig *config)
 {
   g_return_val_if_fail (META_IS_WINDOW_CONFIG (config), FALSE);
 
-  return config->maximized_horizontally && config->maximized_vertically;
+  return config->maximize_flags == META_MAXIMIZE_BOTH;
 }
 
 gboolean
@@ -247,7 +249,7 @@ meta_window_config_is_any_maximized (MetaWindowConfig *config)
 {
   g_return_val_if_fail (META_IS_WINDOW_CONFIG (config), FALSE);
 
-  return config->maximized_horizontally || config->maximized_vertically;
+  return !!config->maximize_flags;
 }
 
 gboolean
@@ -255,7 +257,7 @@ meta_window_config_is_maximized_horizontally (MetaWindowConfig *config)
 {
   g_return_val_if_fail (META_IS_WINDOW_CONFIG (config), FALSE);
 
-  return config->maximized_horizontally;
+  return !!(config->maximize_flags & META_MAXIMIZE_HORIZONTAL);
 }
 
 gboolean
@@ -263,7 +265,33 @@ meta_window_config_is_maximized_vertically (MetaWindowConfig *config)
 {
   g_return_val_if_fail (META_IS_WINDOW_CONFIG (config), FALSE);
 
-  return config->maximized_vertically;
+  return !!(config->maximize_flags & META_MAXIMIZE_VERTICAL);
+}
+
+MetaMaximizeFlags
+meta_window_config_get_maximize_flags (MetaWindowConfig *config)
+{
+  g_return_val_if_fail (META_IS_WINDOW_CONFIG (config), META_MAXIMIZE_NONE);
+
+  return config->maximize_flags;
+}
+
+void
+meta_window_config_set_maximize_flags (MetaWindowConfig  *config,
+                                       MetaMaximizeFlags  flags)
+{
+  g_return_if_fail (META_IS_WINDOW_CONFIG (config));
+
+  config->maximize_flags |= flags;
+}
+
+void
+meta_window_config_unset_maximize_flags (MetaWindowConfig  *config,
+                                         MetaMaximizeFlags  flags)
+{
+  g_return_if_fail (META_IS_WINDOW_CONFIG (config));
+
+  config->maximize_flags &= ~flags;
 }
 
 void
@@ -273,8 +301,11 @@ meta_window_config_set_maximized_directions (MetaWindowConfig *config,
 {
   g_return_if_fail (META_IS_WINDOW_CONFIG (config));
 
-  config->maximized_horizontally = horizontally;
-  config->maximized_vertically = vertically;
+  config->maximize_flags = META_MAXIMIZE_NONE;
+  if (horizontally)
+    config->maximize_flags |= META_MAXIMIZE_HORIZONTAL;
+  if (vertically)
+    config->maximize_flags |= META_MAXIMIZE_VERTICAL;
 }
 
 MetaTileMode
@@ -397,12 +428,13 @@ meta_window_config_new_from (MetaWindowConfig *other_config)
   config->is_initial = other_config->is_initial;
   config->rect = meta_window_config_get_rect (other_config);
   config->is_fullscreen = other_config->is_fullscreen;
-  config->maximized_horizontally = other_config->maximized_horizontally;
-  config->maximized_vertically = other_config->maximized_vertically;
+  config->maximize_flags = other_config->maximize_flags;
   config->tile_mode = other_config->tile_mode;
   config->tile_monitor_number = other_config->tile_monitor_number;
   config->tile_hfraction = other_config->tile_hfraction;
   config->tile_match = other_config->tile_match;
+  config->has_saved_rect = other_config->has_saved_rect;
+  config->saved_rect = other_config->saved_rect;
 
   return config;
 }
@@ -424,11 +456,15 @@ meta_window_config_is_equivalent (MetaWindowConfig *config,
 
   return (mtk_rectangle_equal (&config->rect, &other_config->rect) &&
           config->is_fullscreen == other_config->is_fullscreen &&
-          config->maximized_horizontally == other_config->maximized_horizontally &&
-          config->maximized_vertically == other_config->maximized_vertically &&
+          config->maximize_flags == other_config->maximize_flags &&
           config->tile_mode == other_config->tile_mode &&
           config->tile_monitor_number == other_config->tile_monitor_number &&
-          config->tile_hfraction == other_config->tile_hfraction);
+          config->tile_hfraction == other_config->tile_hfraction &&
+          config->has_saved_rect == other_config->has_saved_rect &&
+          (!config->has_saved_rect ||
+           (config->has_saved_rect &&
+            mtk_rectangle_equal (&config->saved_rect,
+                                 &other_config->saved_rect))));
 }
 
 gboolean
@@ -437,4 +473,21 @@ meta_window_config_is_tiled_side_by_side (MetaWindowConfig *config)
   return (meta_window_config_is_maximized_vertically (config) &&
           !meta_window_config_is_maximized_horizontally (config) &&
           meta_window_config_get_tile_mode (config) != META_TILE_NONE);
+}
+
+void
+meta_window_config_set_saved_rect (MetaWindowConfig *config,
+                                   MtkRectangle      rect)
+{
+  config->saved_rect = rect;
+  config->has_saved_rect = TRUE;
+}
+
+const MtkRectangle *
+meta_window_config_get_saved_rect (MetaWindowConfig *config)
+{
+  if (config->has_saved_rect)
+    return &config->saved_rect;
+  else
+    return NULL;
 }

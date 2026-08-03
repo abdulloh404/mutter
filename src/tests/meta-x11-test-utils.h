@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 Red Hat Inc.
+ * Copyright (C) 2026 Red Hat, Inc.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License as
@@ -17,12 +17,14 @@
 
 #pragma once
 
-#include "cogl/cogl.h"
+#include "meta/meta-context.h"
 
-#define META_TYPE_RENDERER_CONTEXT_EGL (meta_renderer_context_egl_get_type ())
-G_DECLARE_FINAL_TYPE (MetaRendererContextEgl, meta_renderer_context_egl,
-                      META, RENDERER_CONTEXT_EGL,
-                      CoglContextEGL)
+typedef struct _MetaX11TestClient MetaX11TestClient;
 
-CoglContext * meta_renderer_context_egl_new (CoglDisplay  *display,
-                                             GError      **error);
+MetaX11TestClient * meta_x11_test_client_new_with_args (MetaContext *context,
+                                                        const char  *test_client_name,
+                                                        ...);
+
+void meta_x11_test_client_finish (MetaX11TestClient *x11_test_client);
+
+void meta_x11_test_client_send_sigterm (MetaX11TestClient *x11_test_client);

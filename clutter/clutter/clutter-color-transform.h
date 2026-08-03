@@ -22,14 +22,17 @@
 
 #pragma once
 
-#include "clutter/clutter-color-manager.h"
-#include "clutter/clutter-private.h"
+#if !defined(__CLUTTER_H_INSIDE__) && !defined(CLUTTER_COMPILATION)
+#error "Only <clutter/clutter.h> can be included directly."
+#endif
 
-uint64_t clutter_color_manager_get_next_id (ClutterColorManager *color_manager);
+#include "clutter/clutter-types.h"
+#include "clutter/clutter-macros.h"
 
-CoglSnippet * clutter_color_manager_lookup_snippet (ClutterColorManager            *color_manager,
-                                                    const ClutterColorTransformKey *key);
+#define CLUTTER_TYPE_COLOR_TRANSFORM (clutter_color_transform_get_type ())
+CLUTTER_EXPORT
+G_DECLARE_FINAL_TYPE (ClutterColorTransform, clutter_color_transform,
+                      CLUTTER, COLOR_TRANSFORM,
+                      GObject)
 
-void clutter_color_manager_add_snippet (ClutterColorManager            *color_manager,
-                                        const ClutterColorTransformKey *key,
-                                        CoglSnippet                    *snippet);
+G_END_DECLS

@@ -56,7 +56,7 @@
 #include "backends/meta-barrier-private.h"
 #include "backends/meta-color-manager-private.h"
 #include "backends/meta-cursor-renderer.h"
-#include "backends/meta-cursor-xcursor.h"
+#include "backends/meta-cursor-theme.h"
 #include "backends/meta-cursor-tracker-private.h"
 #include "backends/meta-dbus-session-watcher.h"
 #include "backends/meta-idle-manager.h"
@@ -98,6 +98,7 @@ enum
 
   PROP_CONTEXT,
   PROP_CAPABILITIES,
+  PROP_LAST_DEVICE,
 
   N_PROPS
 };
@@ -159,6 +160,7 @@ struct _MetaBackendPrivate
 #endif
   MetaInputCapture *input_capture;
   MetaA11yManager *a11y_manager;
+  MetaCursorTheme *cursor_theme;
 
 #ifdef HAVE_LIBWACOM
   WacomDeviceDatabase *wacom_db;
@@ -238,6 +240,7 @@ meta_backend_dispose (GObject *object)
   g_clear_object (&priv->a11y_manager);
   g_clear_object (&priv->dnd);
   g_clear_object (&priv->renderdoc);
+  g_clear_object (&priv->cursor_theme);
 
   g_clear_handle_id (&priv->device_update_idle_id, g_source_remove);
 
@@ -790,6 +793,9 @@ meta_backend_get_property (GObject    *object,
     case PROP_CAPABILITIES:
       g_value_set_flags (value, meta_backend_get_capabilities (backend));
       break;
+    case PROP_LAST_DEVICE:
+      g_value_set_object (value, priv->current_device);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -824,6 +830,11 @@ meta_backend_class_init (MetaBackendClass *klass)
                         META_BACKEND_CAPABILITY_NONE,
                         G_PARAM_READABLE |
                         G_PARAM_STATIC_STRINGS);
+  obj_props[PROP_LAST_DEVICE] =
+    g_param_spec_object ("last-input-device", NULL, NULL,
+                         CLUTTER_TYPE_INPUT_DEVICE,
+                         G_PARAM_READABLE |
+                         G_PARAM_STATIC_STRINGS);
   g_object_class_install_properties (object_class, N_PROPS, obj_props);
 
   signals[KEYMAP_CHANGED] =
@@ -1244,6 +1255,9 @@ static void
 on_cursor_prefs_changed (MetaCursorTracker *cursor_tracker,
                          MetaBackend       *backend)
 {
+  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+
+  meta_cursor_theme_reset (priv->cursor_theme);
   update_cursors (backend);
 }
 
@@ -1347,6 +1361,8 @@ meta_backend_initable_init (GInitable     *initable,
       !META_BACKEND_GET_CLASS (backend)->init_render (backend, error))
     return FALSE;
 
+  priv->cursor_theme = meta_cursor_theme_new (backend);
+
   init_stage (backend);
 
   meta_monitor_manager_setup (priv->monitor_manager);
@@ -1381,16 +1397,16 @@ meta_backend_initable_init (GInitable     *initable,
 
   meta_monitor_manager_post_init (priv->monitor_manager);
 
-  g_signal_connect (priv->context, "prepare-shutdown",
-                    G_CALLBACK (on_prepare_shutdown), backend);
-  g_signal_connect (priv->context, "started",
-                    G_CALLBACK (on_started), backend);
-
   meta_settings_post_init (priv->settings);
 
   if (META_BACKEND_GET_CLASS (backend)->init_post &&
       !META_BACKEND_GET_CLASS (backend)->init_post (backend, error))
     return FALSE;
+
+  g_signal_connect (priv->context, "prepare-shutdown",
+                    G_CALLBACK (on_prepare_shutdown), backend);
+  g_signal_connect (priv->context, "started",
+                    G_CALLBACK (on_started), backend);
 
   while (TRUE)
     {
@@ -1430,6 +1446,23 @@ meta_backend_get_core_idle_monitor (MetaBackend *backend)
   MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
 
   return meta_idle_manager_get_core_monitor (priv->idle_manager);
+}
+
+/**
+ * meta_backend_get_last_input_device:
+ * @backend: a #MetaBackend
+ *
+ * Gets the last input device that had the focus.
+ *
+ * Return value: (transfer none) (nullable): a #ClutterInputDevice, or %NULL if no device has the focus
+ */
+ClutterInputDevice *
+meta_backend_get_last_input_device (MetaBackend *backend)
+{
+  g_return_val_if_fail (META_IS_BACKEND (backend), NULL);
+  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+
+  return priv->current_device;
 }
 
 MetaIdleManager *
@@ -2149,7 +2182,7 @@ ClutterCursor *
 meta_backend_get_cursor (MetaBackend       *backend,
                          ClutterCursorType  cursor_type)
 {
-  MetaCursorTracker *cursor_tracker = meta_backend_get_cursor_tracker (backend);
+  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
   ClutterCursorType global_cursor = CLUTTER_CURSOR_INHERIT;
 
   g_signal_emit (backend, signals[OVERRIDE_CURSOR], 0, &global_cursor);
@@ -2157,5 +2190,5 @@ meta_backend_get_cursor (MetaBackend       *backend,
   if (global_cursor != CLUTTER_CURSOR_INHERIT)
     cursor_type = global_cursor;
 
-  return CLUTTER_CURSOR (meta_cursor_xcursor_get (cursor_type, cursor_tracker));
+  return meta_cursor_theme_get_cursor (priv->cursor_theme, cursor_type);
 }

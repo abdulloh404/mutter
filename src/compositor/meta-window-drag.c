@@ -81,8 +81,8 @@ struct _MetaWindowDrag {
   gulong size_changed_id;
 
   guint tile_preview_timeout_id;
-  guint preview_tile_mode : 2;
-  guint pos_hint_set : 1;
+  MetaTileMode preview_tile_mode;
+  gboolean pos_hint_set;
 };
 
 G_DEFINE_FINAL_TYPE (MetaWindowDrag, meta_window_drag, G_TYPE_OBJECT)
@@ -1825,16 +1825,19 @@ end_grab_op (MetaWindowDrag     *window_drag,
         {
           if (window_drag->preview_tile_mode != META_TILE_NONE)
             {
+              g_autoptr (MetaWindowConfig) config = NULL;
               MetaWindowConfig *initial_window_config =
                 window_drag->initial_window_config;
-              MtkRectangle *saved_rect = NULL;
 
+              config = meta_window_config_new_from (window->config);
+              meta_window_config_set_tile_mode (config,
+                                                window_drag->preview_tile_mode);
               if (meta_window_config_is_floating (initial_window_config))
-                saved_rect = &window_drag->initial_window_pos;
-
-              meta_window_tile_internal (window,
-                                         window_drag->preview_tile_mode,
-                                         saved_rect);
+                {
+                  meta_window_config_set_saved_rect (config,
+                                                     window_drag->initial_window_pos);
+                }
+              meta_window_process_config (window, config);
             }
           else
             {
@@ -2074,7 +2077,7 @@ meta_window_drag_begin (MetaWindowDrag      *window_drag,
            window_drag->initial_window_pos.height,
            0, 1);
 
-  g_signal_emit_by_name (display, "grab-op-begin", grab_window, grab_op);
+  g_signal_emit_by_name (display, "grab-op-begin", grab_window, grab_op, sprite);
 
   meta_window_grab_op_began (grab_window, grab_op);
 

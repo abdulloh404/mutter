@@ -67,6 +67,8 @@ typedef struct _CrtcDeadline
   MetaKmsCrtc *crtc;
   MetaKmsUpdate *pending_update;
   gboolean await_flush;
+  gboolean cursor_enabled;
+  gboolean cursor_moved_last_frame;
   gboolean pending_page_flip;
   int64_t kms_ready_time_us;
 
@@ -1405,6 +1407,7 @@ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
   int64_t next_deadline_us, next_presentation_us, target_presentation_us = 0;
   MetaKmsUpdate *kms_update;
   g_autoptr (GError) local_error = NULL;
+  gboolean asap = FALSE;
 
   if (!meta_kms_crtc_get_current_state (crtc_frame->crtc)->is_drm_mode_valid)
     return FALSE;
@@ -1412,13 +1415,18 @@ ensure_deadline_timer_armed (MetaKmsImplDevice *impl_device,
   kms_update = crtc_frame->pending_update;
   if (kms_update)
     {
+      if (!crtc_frame->cursor_enabled ||
+          !crtc_frame->cursor_moved_last_frame)
+        asap = TRUE;
+
       target_presentation_us =
         meta_kms_update_get_target_presentation_time (kms_update);
     }
 
   if (!meta_kms_crtc_determine_deadline (crtc_frame->crtc,
-                                         kms_update != NULL,
+                                         kms_update,
                                          target_presentation_us,
+                                         asap,
                                          &next_deadline_us,
                                          &next_presentation_us,
                                          &local_error))
@@ -1658,9 +1666,24 @@ do_process (MetaKmsImplDevice *impl_device,
   if (crtc_frame &&
       meta_kms_feedback_get_result (feedback) == META_KMS_FEEDBACK_PASSED)
     {
+      MetaKmsPlaneAssignment *cursor_assignment;
+
       crtc_frame->pending_page_flip = TRUE;
       meta_kms_feedback_set_ready_time_us (feedback,
                                            crtc_frame->kms_ready_time_us);
+
+      cursor_assignment =
+        meta_kms_update_get_cursor_plane_assignment (update, latch_crtc);
+      if (cursor_assignment)
+        {
+          crtc_frame->cursor_enabled = cursor_assignment->buffer != NULL;
+          if (crtc_frame->cursor_enabled)
+            crtc_frame->cursor_moved_last_frame = TRUE;
+        }
+      else
+        {
+          crtc_frame->cursor_moved_last_frame = FALSE;
+        }
     }
 
   if (!(flags & META_KMS_UPDATE_FLAG_TEST_ONLY))
@@ -1707,10 +1730,10 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
   MetaKmsUpdate *update = NULL;
   uint64_t timer_value;
   ssize_t ret;
-  int64_t dispatch_time_us = 0, update_done_time_us, interval_us;
+  int64_t dispatch_time_us, update_done_time_us;
+  int64_t lateness_us, duration_us;
 
-  if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
-    dispatch_time_us = g_get_monotonic_time ();
+  dispatch_time_us = g_get_monotonic_time ();
 
   ret = read (crtc_frame->deadline.timer_fd,
               &timer_value,
@@ -1734,11 +1757,8 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
         meta_kms_update_get_target_presentation_time (crtc_frame->pending_update);
 
       if (target_presentation_time_us &&
-          crtc_frame->deadline.has_expected_presentation_time &&
-          mtk_find_nearest_interval_boundary (crtc_frame->deadline.expected_presentation_time_us,
-                                              target_presentation_time_us,
-                                              us (1000)) >
-          crtc_frame->deadline.expected_presentation_time_us)
+          meta_kms_crtc_target_is_after_expected (crtc_frame->deadline.expected_presentation_time_us,
+                                                  target_presentation_time_us))
         {
           meta_topic (META_DEBUG_KMS_DEADLINE,
                       "CRTC %d deferring update targeted %ld µs after "
@@ -1780,15 +1800,11 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
 
   update_done_time_us = g_get_monotonic_time ();
   /* Calculate how long after the planned start of deadline dispatch it finished */
-  interval_us = update_done_time_us - crtc_frame->deadline.expected_deadline_time_us;
+  lateness_us = dispatch_time_us - crtc_frame->deadline.expected_deadline_time_us;
+  duration_us = update_done_time_us - dispatch_time_us;
 
   if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
     {
-      int64_t lateness_us, duration_us;
-
-      lateness_us = dispatch_time_us - crtc_frame->deadline.expected_deadline_time_us;
-      duration_us = update_done_time_us - dispatch_time_us;
-
       if (meta_kms_crtc_get_current_state (crtc)->vrr.enabled)
         {
           meta_topic (META_DEBUG_KMS_DEADLINE,
@@ -1820,7 +1836,7 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
         }
     }
 
-  meta_kms_crtc_update_shortterm_max_dispatch_duration (crtc, interval_us);
+  meta_kms_crtc_adjust_deadline_evasion (crtc, duration_us, lateness_us);
 
   if (meta_kms_feedback_did_pass (feedback))
     crtc_frame->deadline.is_deadline_page_flip = TRUE;
@@ -1851,14 +1867,15 @@ get_crtc_frame (MetaKmsImplDevice *impl_device,
 }
 
 static gboolean
-is_using_deadline_timer (MetaKmsImplDevice *impl_device)
+is_using_deadline_timer (MetaKmsImplDevice *impl_device,
+                         MetaKmsCrtc       *crtc)
 {
   MetaKmsImplDevicePrivate *priv =
     meta_kms_impl_device_get_instance_private (impl_device);
 
   if (priv->deadline_timer_state != META_DEADLINE_TIMER_STATE_ENABLED)
     {
-      return FALSE;
+      return meta_kms_crtc_get_current_state (crtc)->vrr.enabled;
     }
   else
     {
@@ -1903,7 +1920,7 @@ ensure_crtc_frame (MetaKmsImplDevice *impl_device,
       g_hash_table_insert (priv->crtc_frames, latch_crtc, crtc_frame);
     }
 
-  want_deadline_timer = is_using_deadline_timer (impl_device);
+  want_deadline_timer = is_using_deadline_timer (impl_device, latch_crtc);
   have_deadline_timer = crtc_frame->deadline.timer_fd >= 0;
   if (want_deadline_timer && !have_deadline_timer)
     {
@@ -2037,7 +2054,7 @@ meta_kms_impl_device_update_ready (MetaThreadImpl  *impl,
 
   want_deadline_timer =
     !crtc_frame->await_flush &&
-    is_using_deadline_timer (impl_device);
+    is_using_deadline_timer (impl_device, latch_crtc);
 
   maybe_set_kms_ready_time (crtc_frame, update);
 
@@ -2068,21 +2085,6 @@ meta_kms_impl_device_update_ready (MetaThreadImpl  *impl,
   return GINT_TO_POINTER (TRUE);
 }
 
-static gboolean
-is_fd_readable (int fd)
-{
-  GPollFD poll_fd;
-
-  poll_fd.fd = fd;
-  poll_fd.events = G_IO_IN;
-  poll_fd.revents = 0;
-
-  if (!g_poll (&poll_fd, 1, 0))
-    return FALSE;
-
-  return (poll_fd.revents & (G_IO_IN | G_IO_NVAL)) != 0;
-}
-
 static void
 do_handle_update (MetaKmsImplDevice *impl_device,
                   CrtcFrame         *crtc_frame)
@@ -2111,7 +2113,7 @@ do_handle_update (MetaKmsImplDevice *impl_device,
     }
 
   if (sync_fd < 0 ||
-      is_fd_readable (sync_fd))
+      mtk_is_fd_readable (sync_fd))
     {
       meta_kms_impl_device_update_ready (thread_impl,
                                          crtc_frame,
@@ -2175,6 +2177,7 @@ meta_kms_impl_device_set_updates_inhibited (MetaKmsImplDevice    *impl_device,
                                               inhibited_update->flags);
           priv->inhibited_updates =
             g_list_delete_link (priv->inhibited_updates, l);
+          inhibited_update_free (inhibited_update);
         }
 
       l = l_next;
@@ -2281,7 +2284,7 @@ meta_kms_impl_device_schedule_process (MetaKmsImplDevice *impl_device,
   if (crtc_frame->await_flush)
     return;
 
-  if (is_using_deadline_timer (impl_device))
+  if (is_using_deadline_timer (impl_device, crtc))
     {
       if (crtc_frame->pending_page_flip)
         return;
@@ -2337,6 +2340,9 @@ disarm_all_frame_sources (MetaKmsImplDevice *impl_device)
     meta_kms_impl_device_get_instance_private (impl_device);
   GHashTableIter iter;
   CrtcFrame *crtc_frame;
+
+  if (!priv->crtc_frames)
+    return;
 
   g_hash_table_iter_init (&iter, priv->crtc_frames);
   while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &crtc_frame))
@@ -2456,12 +2462,30 @@ meta_kms_impl_device_discard_pending_page_flips (MetaKmsImplDevice *impl_device)
   MetaKmsImplDeviceClass *klass = META_KMS_IMPL_DEVICE_GET_CLASS (impl_device);
   MetaKmsImplDevicePrivate *priv =
     meta_kms_impl_device_get_instance_private (impl_device);
-  GHashTableIter iter;
-  CrtcFrame *crtc_frame;
 
-  g_hash_table_iter_init (&iter, priv->crtc_frames);
-  while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &crtc_frame))
-    discard_update (impl_device, &crtc_frame->pending_update);
+  if (priv->crtc_frames)
+    {
+      GHashTableIter iter;
+      CrtcFrame *crtc_frame;
+      GList *l;
+
+      g_hash_table_iter_init (&iter, priv->crtc_frames);
+      while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &crtc_frame))
+        discard_update (impl_device, &crtc_frame->pending_update);
+
+      l = priv->inhibited_updates;
+      while (l)
+        {
+          GList *l_next = l->next;
+          InhibitedUpdate *inhibited_update = l->data;
+
+          discard_update (impl_device, &inhibited_update->update);
+          inhibited_update_free (inhibited_update);
+          priv->inhibited_updates =
+            g_list_delete_link (priv->inhibited_updates, l);
+          l = l_next;
+        }
+    }
 
   klass->discard_pending_page_flips (impl_device);
 }

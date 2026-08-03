@@ -124,26 +124,24 @@ void meta_stream_source_accumulate_damage (MetaStreamSource     *source,
                                            MetaStreamRecordFlag  flags,
                                            const MtkRegion      *redraw_clip);
 
+gboolean meta_stream_source_has_damage (MetaStreamSource *source);
+
 MetaStreamRecordResult meta_stream_source_maybe_record_frame (MetaStreamSource     *source,
                                                               MetaStreamRecordFlag  flags,
-                                                              MetaStreamPaintPhase  paint_phase,
-                                                              const MtkRegion      *redraw_clip);
+                                                              MetaStreamPaintPhase  paint_phase);
 
 MetaStreamRecordResult meta_stream_source_maybe_record_frame_with_timestamp (MetaStreamSource     *source,
                                                                              MetaStreamRecordFlag  flags,
                                                                              MetaStreamPaintPhase  paint_phase,
-                                                                             const MtkRegion      *redraw_clip,
                                                                              int64_t               frame_timestamp_us);
 
 MetaStreamRecordResult meta_stream_source_record_frame (MetaStreamSource     *source,
                                                         MetaStreamRecordFlag  flags,
-                                                        MetaStreamPaintPhase  paint_phase,
-                                                        const MtkRegion      *redraw_clip);
+                                                        MetaStreamPaintPhase  paint_phase);
 
 MetaStreamRecordResult meta_stream_source_record_frame_with_timestamp (MetaStreamSource     *source,
                                                                        MetaStreamRecordFlag  flags,
                                                                        MetaStreamPaintPhase  paint_phase,
-                                                                       const MtkRegion      *redraw_clip,
                                                                        int64_t               frame_timestamp_us);
 
 gboolean meta_stream_source_is_driving (MetaStreamSource *source);
@@ -151,6 +149,14 @@ gboolean meta_stream_source_is_driving (MetaStreamSource *source);
 void meta_stream_source_request_process (MetaStreamSource *source);
 
 MetaStream * meta_stream_source_get_stream (MetaStreamSource *source);
+
+void meta_stream_source_paint_to_framebuffer_clipped (MetaStreamSource  *source,
+                                                      CoglFramebuffer   *framebuffer,
+                                                      MtkRectangle      *area,
+                                                      float              scale,
+                                                      ClutterColorState *color_state,
+                                                      MtkRegion         *damage,
+                                                      ClutterPaintFlag   paint_flags);
 
 gboolean meta_stream_source_paint_to_buffer (MetaStreamSource   *source,
                                              ClutterColorState  *color_state,
