@@ -1,4 +1,4 @@
-mutter (51~alpha-1) UNRELEASED; urgency=medium
+mutter (51~beta-1) UNRELEASED; urgency=medium
 
   [ Daniel van Vugt ]
   * New upstream release 51.alpha
@@ -21,7 +21,10 @@ mutter (51~alpha-1) UNRELEASED; urgency=medium
   [ Simon McVittie ]
   * Merge packaging from unstable
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 30 Jun 2026 17:02:34 +0800
+  [ Jeremy Bícha ]
+  * New upstream release
+
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Mon, 03 Aug 2026 06:09:03 +0200
 
 mutter (50.3-1) unstable; urgency=medium
 
