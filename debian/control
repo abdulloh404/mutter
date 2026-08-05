@@ -167,8 +167,6 @@ Section: introspection
 Architecture: linux-any
 Multi-Arch: same
 Depends: libmutter-51-0 (= ${binary:Version}),
-         ${gir:Depends},
-Provides: ${gir:Provides}
 Description: GObject introspection data for Mutter
  Mutter is a Wayland display server and X11 window manager and
  compositor library. It contains functionality related to, among other
@@ -249,8 +247,6 @@ Depends: gir1.2-mutter-51 (= ${binary:Version}),
          libxinerama-dev,
          libxkbcommon-dev,
          libxrandr-dev,
-         ${gir:Depends},
-Provides: ${gir:Provides}
 Description: Development files for the Mutter window manager
  Mutter is a Wayland display server and X11 window manager and
  compositor library. It contains functionality related to, among other
