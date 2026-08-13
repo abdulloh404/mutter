@@ -24,3 +24,5 @@ gdctl-Do-not-crash-if-backlight-property-is-not-available.patch
 wayland-touch-Rename-fields-and-functions-for-clarity.patch
 wayland-touch-Expose-the-current-touch-surface.patch
 wayland-seat-Track-current-touch-surface.patch
+backends-monitor-manager-Fix-auto-rotate-on-phones-without.patch
+tests-monitor-orientation-Add-auto-rotate-test-for-phones.patch
