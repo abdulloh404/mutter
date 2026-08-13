@@ -1,10 +1,10 @@
-mutter (51~beta-1ubuntu1) UNRELEASED; urgency=medium
+mutter (51~beta-1ubuntu1) stonking; urgency=medium
 
   * Merge with debian version 50~beta-1 (LP: #2162155, LP: #2127758)
   * debian/control: Adjust unneeded delta with debian
   * debian/patches: Refresh
 
- -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Thu, 13 Aug 2026 15:33:43 +0200
+ -- Marco Trevisan (Treviño) <marco@ubuntu.com>  Fri, 14 Aug 2026 01:46:38 +0200
 
 mutter (51~beta-1) experimental; urgency=medium
 
