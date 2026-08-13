@@ -7,14 +7,14 @@ Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5133
 Closes: https://gitlab.gnome.org/GNOME/mutter/-/issues/4581
 Closes: https://gitlab.gnome.org/GNOME/mutter/-/issues/4584
 ---
- clutter/clutter/clutter-frame-clock.c | 19 +++++--------------
- 1 file changed, 5 insertions(+), 14 deletions(-)
+ clutter/clutter/clutter-frame-clock.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/clutter/clutter/clutter-frame-clock.c b/clutter/clutter/clutter-frame-clock.c
-index f0e24f4..a608e0b 100644
+index e67ceee..fe547e2 100644
 --- a/clutter/clutter/clutter-frame-clock.c
 +++ b/clutter/clutter/clutter-frame-clock.c
-@@ -949,6 +949,7 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
+@@ -1027,6 +1027,7 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
  
    if (!last_presentation ||
        !have_max_update_time_estimate ||
@@ -22,29 +22,19 @@ index f0e24f4..a608e0b 100644
        last_presentation->presentation_time_us == 0 ||
        !(last_presentation->presentation_flags & CLUTTER_FRAME_INFO_FLAG_VSYNC))
      {
-@@ -1058,21 +1059,11 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
+@@ -1120,9 +1121,14 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
      }
    else
      {
--      if (next_presentation_time_us - max_update_time_estimate_us < now_us)
--        {
--          int64_t min_update_time_estimate_us =
--            (int64_t) (refresh_interval_us * SYNC_DELAY_FALLBACK_FRACTION);
--
--          if (maybe_want_triple_buffering (frame_clock))
--            min_update_time_estimate_us += refresh_interval_us;
 +      g_assert (have_max_update_time_estimate);
 +      g_assert (max_update_time_estimate_us < refresh_interval_us);
- 
--          if (min_update_time_estimate_us > max_update_time_estimate_us)
--            min_update_time_estimate_us = max_update_time_estimate_us;
--
--          while (next_presentation_time_us - min_update_time_estimate_us <
--                 now_us)
--            next_presentation_time_us += refresh_interval_us;
--        }
++
 +      while (next_presentation_time_us - max_update_time_estimate_us < now_us)
 +        next_presentation_time_us += refresh_interval_us;
- 
-       next_update_time_us = next_presentation_time_us - max_update_time_estimate_us;
++
+       next_update_time_us =
+         next_presentation_time_us - max_update_time_estimate_us;
+-
        if (next_update_time_us < now_us)
+         {
+           int64_t min_update_time_estimate_us;

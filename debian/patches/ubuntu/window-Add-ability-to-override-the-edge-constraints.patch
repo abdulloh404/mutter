@@ -59,7 +59,7 @@ index 0000000..ee5b2f4
 +                                  MetaWindowConstraint  right,
 +                                  MetaWindowConstraint  bottom);
 diff --git a/src/core/window-private.h b/src/core/window-private.h
-index 4c8fd63..3065c3b 100644
+index e00c5f6..dbf4ddf 100644
 --- a/src/core/window-private.h
 +++ b/src/core/window-private.h
 @@ -283,6 +283,13 @@ struct _MetaWindow
@@ -77,7 +77,7 @@ index 4c8fd63..3065c3b 100644
  
    /* Area to cover when in fullscreen mode.  If _NET_WM_FULLSCREEN_MONITORS has
 diff --git a/src/core/window.c b/src/core/window.c
-index ede4991..39527eb 100644
+index d3055de..43981d7 100644
 --- a/src/core/window.c
 +++ b/src/core/window.c
 @@ -72,6 +72,7 @@
@@ -88,7 +88,7 @@ index ede4991..39527eb 100644
  #include "core/meta-window-config-private.h"
  #include "core/meta-workspace-manager-private.h"
  #include "core/place.h"
-@@ -3179,6 +3180,38 @@ meta_window_update_tile_fraction (MetaWindow *window,
+@@ -3207,6 +3208,38 @@ meta_window_update_tile_fraction (MetaWindow *window,
      }
  }
  
@@ -127,7 +127,7 @@ index ede4991..39527eb 100644
  static void
  update_edge_constraints (MetaWindow *window)
  {
-@@ -3234,6 +3267,18 @@ update_edge_constraints (MetaWindow *window)
+@@ -3262,6 +3295,18 @@ update_edge_constraints (MetaWindow *window)
        window->edge_constraints.right = META_EDGE_CONSTRAINT_MONITOR;
        window->edge_constraints.left = META_EDGE_CONSTRAINT_MONITOR;
      }
@@ -147,10 +147,10 @@ index ede4991..39527eb 100644
  
  gboolean
 diff --git a/src/meson.build b/src/meson.build
-index c097e89..427f228 100644
+index 0119765..e1e7d57 100644
 --- a/src/meson.build
 +++ b/src/meson.build
-@@ -1186,7 +1186,8 @@ if have_introspection
+@@ -1203,7 +1203,8 @@ if have_introspection
      sources: [
        mutter_enum_types[1],
        mutter_introspected_sources,
