@@ -1,3 +1,36 @@
+mutter (51~beta-1) experimental; urgency=medium
+
+  [ Daniel van Vugt ]
+  * New upstream release 51.alpha
+  * Bump the Mutter API/ABI from 18 to 51.
+  * Update build dependencies:
+    - Drop deprecated libnvidia-egl-wayland support - GBM only now.
+    - Udev is no longer optional.
+    - Bump wayland-protocols requirement to 1.48.
+  * Drop upstreamed patches:
+    - wayland-Drop-semi-temporary-variable.patch
+    - wayland-Only-schedule-a-single-cursor-location-update.patch
+  * Refresh patches:
+    - workarounds/Mark-several-additional-tests-as-flaky.patch
+    - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
+    - workarounds/tests-Skip-thread-priority-test.patch
+  * Update symbol versions:
+    - libmutter-51-0.symbols
+    - libmutter-test-51.symbols
+
+  [ Jeremy Bícha ]
+  * New upstream release
+  * Break gnome-shell versions older than 51 beta
+  * debian/libmutter-51-0.symbols: Update
+  * Refresh patches
+  * Update debhelper compat to 14
+  * Update minimum gsettings-desktop-schemas
+
+  [ Simon McVittie ]
+  * Merge packaging from unstable
+
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Mon, 03 Aug 2026 12:07:04 +0200
+
 mutter (51~alpha-0ubuntu2) stonking; urgency=medium
 
   [ Daniel van Vugt ]

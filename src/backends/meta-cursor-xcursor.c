@@ -21,8 +21,6 @@
 #include "backends/meta-cursor-xcursor.h"
 
 #include "backends/meta-backend-private.h"
-#include "backends/meta-cursor-renderer.h"
-#include "backends/meta-cursor-tracker-private.h"
 #include "backends/meta-logical-monitor-private.h"
 #include "clutter/clutter.h"
 #include "cogl/cogl.h"
@@ -39,7 +37,6 @@ struct _MetaCursorXcursor
 {
   ClutterCursor parent;
 
-  MetaCursorTracker *cursor_tracker;
   CoglTexture *texture;
   int hot_x;
   int hot_y;
@@ -55,132 +52,10 @@ struct _MetaCursorXcursor
   gboolean invalidated;
 };
 
-G_DEFINE_TYPE (MetaCursorXcursor, meta_cursor_xcursor,
-               CLUTTER_TYPE_CURSOR)
-
-static void
-on_prefs_changed (ClutterCursor *cursor,
-                  gpointer       user_data)
-{
-  GHashTable *cache = user_data;
-
-  g_hash_table_remove_all (cache);
-}
-
-static GHashTable *
-ensure_cache (MetaCursorTracker *cursor_tracker)
-{
-  GHashTable *cache;
-  static GOnce quark_once = G_ONCE_INIT;
-
-  g_once (&quark_once, (GThreadFunc) g_quark_from_static_string,
-          (gpointer) "-meta-cursor-xcursor-cache");
-
-  cache = g_object_get_qdata (G_OBJECT (cursor_tracker),
-                              GPOINTER_TO_INT (quark_once.retval));
-  if (!cache)
-    {
-      cache = g_hash_table_new_full (NULL, NULL, NULL,
-                                     (GDestroyNotify) g_object_unref);
-
-      g_object_set_qdata_full (G_OBJECT (cursor_tracker),
-                               GPOINTER_TO_INT (quark_once.retval),
-                               cache,
-                               (GDestroyNotify) g_hash_table_unref);
-
-      g_signal_connect (cursor_tracker, "cursor-prefs-changed",
-                        G_CALLBACK (on_prefs_changed),
-                        cache);
-    }
-
-  return cache;
-}
-
-const char *
-meta_cursor_get_name (ClutterCursorType cursor)
-{
-  switch (cursor)
-    {
-    case CLUTTER_CURSOR_DEFAULT:
-      return "default";
-    case CLUTTER_CURSOR_CONTEXT_MENU:
-      return "context-menu";
-    case CLUTTER_CURSOR_HELP:
-      return "help";
-    case CLUTTER_CURSOR_POINTER:
-      return "pointer";
-    case CLUTTER_CURSOR_PROGRESS:
-      return "progress";
-    case CLUTTER_CURSOR_WAIT:
-      return "wait";
-    case CLUTTER_CURSOR_CELL:
-      return "cell";
-    case CLUTTER_CURSOR_CROSSHAIR:
-      return "crosshair";
-    case CLUTTER_CURSOR_TEXT:
-      return "text";
-    case CLUTTER_CURSOR_VERTICAL_TEXT:
-      return "vertical-text";
-    case CLUTTER_CURSOR_ALIAS:
-      return "alias";
-    case CLUTTER_CURSOR_COPY:
-      return "copy";
-    case CLUTTER_CURSOR_MOVE:
-      return "move";
-    case CLUTTER_CURSOR_NO_DROP:
-      return "no-drop";
-    case CLUTTER_CURSOR_NOT_ALLOWED:
-      return "not-allowed";
-    case CLUTTER_CURSOR_GRAB:
-      return "grab";
-    case CLUTTER_CURSOR_GRABBING:
-      return "grabbing";
-    case CLUTTER_CURSOR_E_RESIZE:
-      return "e-resize";
-    case CLUTTER_CURSOR_N_RESIZE:
-      return "n-resize";
-    case CLUTTER_CURSOR_NE_RESIZE:
-      return "ne-resize";
-    case CLUTTER_CURSOR_NW_RESIZE:
-      return "nw-resize";
-    case CLUTTER_CURSOR_S_RESIZE:
-      return "s-resize";
-    case CLUTTER_CURSOR_SE_RESIZE:
-      return "se-resize";
-    case CLUTTER_CURSOR_SW_RESIZE:
-      return "sw-resize";
-    case CLUTTER_CURSOR_W_RESIZE:
-      return "w-resize";
-    case CLUTTER_CURSOR_EW_RESIZE:
-      return "ew-resize";
-    case CLUTTER_CURSOR_NS_RESIZE:
-      return "ns-resize";
-    case CLUTTER_CURSOR_NESW_RESIZE:
-      return "nesw-resize";
-    case CLUTTER_CURSOR_NWSE_RESIZE:
-      return "nwse-resize";
-    case CLUTTER_CURSOR_COL_RESIZE:
-      return "col-resize";
-    case CLUTTER_CURSOR_ROW_RESIZE:
-      return "row-resize";
-    case CLUTTER_CURSOR_ALL_SCROLL:
-      return "all-scroll";
-    case CLUTTER_CURSOR_ZOOM_IN:
-      return "zoom-in";
-    case CLUTTER_CURSOR_ZOOM_OUT:
-      return "zoom-out";
-    case CLUTTER_CURSOR_DND_ASK:
-      return "dnd-ask";
-    case CLUTTER_CURSOR_ALL_RESIZE:
-      return "all-resize";
-    case CLUTTER_CURSOR_INHERIT:
-    case CLUTTER_CURSOR_NONE:
-      break;
-    }
-
-  g_assert_not_reached ();
-  return NULL;
-}
+G_DEFINE_TYPE_WITH_CODE (MetaCursorXcursor, meta_cursor_xcursor,
+                         META_TYPE_CURSOR,
+                         g_io_extension_point_implement (META_CURSOR_EXTENSION_POINT_NAME,
+                                                         g_define_type_id, "xcursor", 0))
 
 const char *
 meta_cursor_get_legacy_name (ClutterCursorType cursor)
@@ -284,16 +159,12 @@ create_blank_cursor_images (void)
   return images;
 }
 
-ClutterCursorType
-meta_cursor_xcursor_get_cursor (MetaCursorXcursor *cursor_xcursor)
-{
-  return cursor_xcursor->cursor;
-}
-
 static XcursorImages *
-load_cursor_on_client (ClutterCursorType cursor,
-                       int               scale)
+load_cursor_on_client (MetaCursorXcursor *cursor_xcursor,
+                       ClutterCursorType  cursor,
+                       int                scale)
 {
+  MetaCursor *meta_cursor = META_CURSOR (cursor_xcursor);
   XcursorImages *xcursor_images;
   int fallback_size, i;
   const char *cursor_names[2];
@@ -301,15 +172,15 @@ load_cursor_on_client (ClutterCursorType cursor,
   if (cursor == CLUTTER_CURSOR_NONE)
     return create_blank_cursor_images ();
 
-  cursor_names[0] = meta_cursor_get_name (cursor);
+  cursor_names[0] = clutter_cursor_type_to_name (cursor);
   cursor_names[1] = meta_cursor_get_legacy_name (cursor);
 
   for (i = 0; i < G_N_ELEMENTS (cursor_names); i++)
     {
       xcursor_images =
         xcursor_library_load_images (cursor_names[i],
-                                     meta_prefs_get_cursor_theme (),
-                                     meta_prefs_get_cursor_size () * scale);
+                                     meta_cursor_get_theme_name (meta_cursor),
+                                     meta_cursor_get_size (meta_cursor) * scale);
       if (xcursor_images)
         return xcursor_images;
     }
@@ -329,9 +200,7 @@ load_cursor_on_client (ClutterCursorType cursor,
 static void
 load_from_current_xcursor_image (MetaCursorXcursor *cursor_xcursor)
 {
-  MetaCursorTracker *cursor_tracker = cursor_xcursor->cursor_tracker;
-  MetaBackend *backend =
-    meta_cursor_tracker_get_backend (cursor_tracker);
+  MetaBackend *backend = meta_cursor_get_backend (META_CURSOR (cursor_xcursor));
   XcursorImage *xc_image;
   int width, height, rowstride;
   CoglPixelFormat cogl_format;
@@ -399,7 +268,7 @@ meta_cursor_xcursor_get_scaled_image_size (MetaCursorXcursor *cursor_xcursor,
   float effective_theme_scale;
 
   current_image = meta_cursor_xcursor_get_current_image (cursor_xcursor);
-  theme_size = meta_prefs_get_cursor_size ();
+  theme_size = meta_cursor_get_size (META_CURSOR (cursor_xcursor));
   image_size = current_image->size;
   effective_theme_scale = (float) theme_size / image_size;
 
@@ -455,8 +324,11 @@ load_cursor_from_theme (MetaCursorXcursor *cursor_xcursor)
 {
   XcursorImages *xcursor_images = NULL;
   unsigned int i;
+  ClutterCursorType cursor_type;
 
-  g_assert (cursor_xcursor->cursor != CLUTTER_CURSOR_INHERIT);
+  cursor_type = clutter_cursor_get_cursor_type (CLUTTER_CURSOR (cursor_xcursor));
+
+  g_assert (cursor_type != CLUTTER_CURSOR_INHERIT);
 
   for (i = 0; i < cursor_xcursor->cursor_images->len; i++)
     {
@@ -474,7 +346,8 @@ load_cursor_from_theme (MetaCursorXcursor *cursor_xcursor)
 
       new_cursor.scale = cursor_xcursor->theme_scale;
       new_cursor.xcursor_images =
-        load_cursor_on_client (cursor_xcursor->cursor,
+        load_cursor_on_client (cursor_xcursor,
+                               cursor_type,
                                new_cursor.scale);
 
       xcursor_images = new_cursor.xcursor_images;
@@ -516,13 +389,11 @@ meta_cursor_xcursor_invalidate (ClutterCursor *cursor)
 static void
 meta_cursor_xcursor_prepare_at (ClutterCursor *cursor,
                                 float          best_scale,
-                                int            x,
-                                int            y)
+                                float          x,
+                                float          y)
 {
   MetaCursorXcursor *cursor_xcursor = META_CURSOR_XCURSOR (cursor);
-  MetaCursorTracker *cursor_tracker = cursor_xcursor->cursor_tracker;
-  MetaBackend *backend =
-    meta_cursor_tracker_get_backend (cursor_tracker);
+  MetaBackend *backend = meta_cursor_get_backend (META_CURSOR (cursor));
 
   if (meta_backend_is_stage_views_scaled (backend))
     {
@@ -563,66 +434,6 @@ meta_cursor_xcursor_prepare_at (ClutterCursor *cursor,
           clutter_cursor_reset_viewport_dst_size (cursor);
         }
     }
-}
-
-static ClutterColorState *
-ensure_xcursor_color_state (MetaCursorTracker *cursor_tracker)
-{
-  ClutterColorState *color_state;
-  static GOnce quark_once = G_ONCE_INIT;
-
-  g_once (&quark_once, (GThreadFunc) g_quark_from_static_string,
-          (gpointer) "-meta-cursor-xcursor-color-state");
-
-  color_state = g_object_get_qdata (G_OBJECT (cursor_tracker),
-                                    GPOINTER_TO_INT (quark_once.retval));
-  if (!color_state)
-    {
-      MetaBackend *backend =
-        meta_cursor_tracker_get_backend (cursor_tracker);
-      ClutterContext *clutter_context =
-        meta_backend_get_clutter_context (backend);
-      ClutterColorManager *color_manager =
-        clutter_context_get_color_manager (clutter_context);
-
-      color_state = clutter_color_manager_get_default_color_state (color_manager);
-
-      g_object_set_qdata_full (G_OBJECT (cursor_tracker),
-                               GPOINTER_TO_INT (quark_once.retval),
-                               g_object_ref (color_state),
-                               g_object_unref);
-    }
-
-  return color_state;
-}
-
-MetaCursorXcursor *
-meta_cursor_xcursor_get (ClutterCursorType  cursor_type,
-                         MetaCursorTracker *cursor_tracker)
-{
-  MetaCursorXcursor *cursor_xcursor;
-  ClutterColorState *color_state;
-  GHashTable *cache;
-
-  cache = ensure_cache (cursor_tracker);
-
-  cursor_xcursor = g_hash_table_lookup (cache, GUINT_TO_POINTER (cursor_type));
-
-  if (!cursor_xcursor)
-    {
-      color_state = ensure_xcursor_color_state (cursor_tracker);
-
-      cursor_xcursor = g_object_new (META_TYPE_CURSOR_XCURSOR,
-                                     "color-state", color_state,
-                                     NULL);
-      cursor_xcursor->cursor = cursor_type;
-      cursor_xcursor->cursor_tracker = cursor_tracker;
-
-      g_hash_table_insert (cache, GUINT_TO_POINTER (cursor_type),
-                           cursor_xcursor);
-    }
-
-  return g_object_ref (cursor_xcursor);
 }
 
 static CoglTexture *

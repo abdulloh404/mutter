@@ -181,10 +181,8 @@ on_after_paint (MetaStage        *stage,
   flags = META_STREAM_RECORD_FLAG_NONE;
   paint_phase = META_STREAM_PAINT_PHASE_PRE_SWAP_BUFFER;
 
-  meta_stream_source_record_frame (source,
-                                   flags,
-                                   paint_phase,
-                                   redraw_clip);
+  meta_stream_source_accumulate_damage (source, flags, redraw_clip);
+  meta_stream_source_record_frame (source, flags, paint_phase);
 }
 
 static void
@@ -198,13 +196,15 @@ on_skipped_paint (MetaStage        *stage,
   MetaStreamRecordFlag flags;
   MetaStreamPaintPhase paint_phase;
 
-  flags = META_STREAM_RECORD_FLAG_CURSOR_ONLY;
+  if (meta_stream_source_has_damage (source))
+    flags = META_STREAM_RECORD_FLAG_NONE;
+  else
+    flags = META_STREAM_RECORD_FLAG_CURSOR_ONLY;
+
   paint_phase = META_STREAM_PAINT_PHASE_DETACHED;
 
-  meta_stream_source_record_frame (source,
-                                   flags,
-                                   paint_phase,
-                                   redraw_clip);
+  meta_stream_source_accumulate_damage (source, flags, redraw_clip);
+  meta_stream_source_record_frame (source, flags, paint_phase);
 }
 
 static void
@@ -408,7 +408,7 @@ meta_stream_source_virtual_record_to_buffer (MetaStreamSource      *source,
                                              framebuffer,
                                              &view_rect, scale,
                                              width, height, stride, data,
-                                             COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
+                                             COGL_PIXEL_FORMAT_ARGB32_NATIVE,
                                              damage,
                                              error);
 }
@@ -475,12 +475,14 @@ is_cursor_in_stream (MetaStreamSourceVirtual *source_virtual)
   ClutterStageView *stage_view = view_from_source (source);
   MtkRectangle view_layout;
   graphene_rect_t view_rect;
-  ClutterCursor *cursor;
+  ClutterCursor *cursor = NULL;
 
   clutter_stage_view_get_layout (stage_view, &view_layout);
   view_rect = mtk_rectangle_to_graphene_rect (&view_layout);
 
-  cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
+  if (cursor_renderer)
+    cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
+
   if (cursor)
     {
       graphene_rect_t cursor_rect;
@@ -577,10 +579,17 @@ meta_stream_source_virtual_set_cursor_metadata (MetaStreamSource       *source,
   MetaStreamSourceVirtual *source_virtual =
     META_STREAM_SOURCE_VIRTUAL (source);
   MetaBackend *backend = backend_from_source (source);
-  MetaCursorRenderer *cursor_renderer =
-    meta_backend_get_cursor_renderer (backend);
+  MetaCursorRenderer *cursor_renderer;
   ClutterCursor *cursor;
   int x, y;
+
+  cursor_renderer = meta_backend_get_cursor_renderer (backend);
+  if (!cursor_renderer)
+    {
+      source_virtual->last_cursor_matadata.set = FALSE;
+      meta_stream_source_unset_cursor_metadata (source, spa_meta_cursor);
+      return;
+    }
 
   cursor = meta_cursor_renderer_get_cursor (cursor_renderer);
 

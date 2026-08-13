@@ -20,9 +20,7 @@ export MUTTER_SONAME
 	dh $@
 
 CONFFLAGS = \
-	-Dauto_features=enabled \
 	-Dremote_desktop=true
-export deb_udevdir = $(shell pkg-config --variable=udevdir udev | sed s,^/,,)
 
 # Update the cogl_trace architectures in the symbols file to match this list:
 ifeq (,$(filter amd64 arm64 armhf loong64 ppc64el riscv64 s390x,$(DEB_HOST_ARCH)))
@@ -32,8 +30,6 @@ endif
 ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
 CONFFLAGS += --cross-file=$(DEB_HOST_GNU_TYPE)-gobject-introspection.ini
 endif
-
-override_dh_gnome_clean:
 
 override_dh_auto_configure:
 	dh_auto_configure -- \
@@ -82,3 +78,6 @@ override_dh_makeshlibs:
 override_dh_shlibdeps:
 	dh_shlibdeps -Llibmutter-$(MUTTER_API_VERSION)-$(MUTTER_SONAME) \
 		-l/usr/lib/$(DEB_HOST_MULTIARCH)/mutter-$(MUTTER_API_VERSION)
+
+# We only use dh_gnome to automatically run dh_translations in Ubuntu
+override_dh_gnome:

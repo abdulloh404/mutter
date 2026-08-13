@@ -140,12 +140,19 @@ struct _ClutterFrameClock
    */
   int64_t vblank_duration_us;
 
-  /* Last time we promoted short-term maximum to long-term one */
-  int64_t longterm_promotion_us;
-  /* Long-term maximum update duration */
-  int64_t longterm_max_update_duration_us;
-  /* Short-term maximum update duration */
-  int64_t shortterm_max_update_duration_us;
+  /* Maximum update duration estimate */
+  int64_t max_update_duration_us;
+  /* Minimum update duration estimate */
+  int64_t min_update_duration_us;
+
+  struct {
+    /* Current margin for maximum update duration estimate */
+    int64_t current_us;
+    /* Target margin for maximum update duration estimate */
+    int64_t target_us;
+    /* Last time the current margin was updated */
+    int64_t set_time_us;
+  } max_update_margin;
 
   gboolean ever_got_measurements;
 
@@ -413,47 +420,113 @@ maybe_reschedule_update (ClutterFrameClock *frame_clock)
     }
 }
 
-static void
-maybe_update_longterm_max_duration_us (ClutterFrameClock *frame_clock,
-                                       ClutterFrameInfo  *frame_info)
+static int64_t
+get_max_update_time_margin_us (ClutterFrameClock *frame_clock)
 {
-  if ((frame_info->presentation_time - frame_clock->longterm_promotion_us) <
-      G_USEC_PER_SEC)
-    return;
+  return clutter_max_render_time_constant_us +
+         frame_clock->max_update_margin.current_us;
+}
 
-  if (frame_clock->longterm_max_update_duration_us >
-      frame_clock->shortterm_max_update_duration_us)
+static void
+adjust_update_duration_estimates (ClutterFrameClock *frame_clock,
+                                  int64_t            update_duration_us,
+                                  int64_t            dispatch_lateness_us)
+{
+  int64_t refresh_interval_us = frame_clock->refresh_interval_us;
+  float refresh_rate = frame_clock->refresh_rate;
+  int64_t delta_us, adjustment_us;
+  int64_t target_margin_us;
+  int64_t now_us;
+
+  if (frame_clock->max_update_duration_us == 0)
     {
-      int64_t old_duration_us;
+      frame_clock->max_update_duration_us = update_duration_us;
+      frame_clock->min_update_duration_us = update_duration_us;
+      return;
+    }
 
-      old_duration_us = frame_clock->longterm_max_update_duration_us;
+  delta_us = update_duration_us - frame_clock->max_update_duration_us;
 
-      /* Exponential drop-off toward the short-term max */
-      frame_clock->longterm_max_update_duration_us -=
-        (frame_clock->longterm_max_update_duration_us -
-         frame_clock->shortterm_max_update_duration_us) / 2;
+  target_margin_us =
+    CLAMP (delta_us + dispatch_lateness_us -
+           clutter_max_render_time_constant_us,
+           frame_clock->max_update_margin.target_us,
+           refresh_interval_us / 4);
+  frame_clock->max_update_margin.target_us = target_margin_us;
 
+  /* Adjust the estimates by a fraction of the delta such that it'll take at
+   * least seconds for the estimate to catch up to the latest measurement
+   */
+  if (delta_us < 0)
+    adjustment_us = (int64_t) roundf ((float) delta_us / (refresh_rate * 4));
+  else if (delta_us < get_max_update_time_margin_us (frame_clock))
+    adjustment_us = (int64_t) roundf ((float) delta_us / refresh_rate);
+  else
+    adjustment_us = delta_us;
+
+  if (adjustment_us != 0)
+    {
       CLUTTER_NOTE (FRAME_TIMINGS,
-                    "%s maximum update duration updated: %ldµs → %ldµs",
+                    "%s maximum update duration updated: %ld → %ld µs",
                     frame_clock->output_name,
-                    old_duration_us,
-                    frame_clock->longterm_max_update_duration_us);
+                    frame_clock->max_update_duration_us,
+                    frame_clock->max_update_duration_us + adjustment_us);
+      frame_clock->max_update_duration_us += adjustment_us;
+    }
+
+  delta_us = update_duration_us - frame_clock->min_update_duration_us;
+  if (delta_us > 0)
+    adjustment_us = (int64_t) roundf ((float) delta_us / (refresh_rate * 2));
+  else if (delta_us < 0)
+    adjustment_us = (int64_t) roundf ((float) delta_us / refresh_rate);
+  else
+    adjustment_us = delta_us;
+
+  if (adjustment_us != 0)
+    {
+      CLUTTER_NOTE (FRAME_TIMINGS,
+                    "%s minimum update duration updated: %ld → %ld µs",
+                    frame_clock->output_name,
+                    frame_clock->min_update_duration_us,
+                    frame_clock->min_update_duration_us + adjustment_us);
+      frame_clock->min_update_duration_us += adjustment_us;
+    }
+
+  now_us = g_get_monotonic_time ();
+  delta_us = target_margin_us - frame_clock->max_update_margin.current_us;
+
+  if (delta_us <= 0)
+    {
+      if (now_us - frame_clock->max_update_margin.set_time_us < G_USEC_PER_SEC)
+        return;
+
+      /* Lower dynamic margin by a fraction of the delta such that it'll take
+       * at least a minute for the margin to drop to the latest measurement
+       */
+      adjustment_us = delta_us / 60;
+      frame_clock->max_update_margin.target_us = 0;
+    }
+  else if (delta_us < clutter_max_render_time_constant_us)
+    {
+      /* Raise dynamic margin half way toward the latest measurement */
+      adjustment_us = MAX (delta_us / 2, 1);
     }
   else
     {
-      frame_clock->longterm_max_update_duration_us =
-        frame_clock->shortterm_max_update_duration_us;
+      adjustment_us = delta_us;
     }
 
-  frame_clock->shortterm_max_update_duration_us = 0;
-  frame_clock->longterm_promotion_us = frame_info->presentation_time;
-}
+  if (adjustment_us == 0)
+    return;
 
-static int64_t
-get_max_update_duration_us (ClutterFrameClock *frame_clock)
-{
-  return MAX (frame_clock->longterm_max_update_duration_us,
-              frame_clock->shortterm_max_update_duration_us);
+  CLUTTER_NOTE (FRAME_TIMINGS,
+                "%s update duration margin updated: %ld → %ld µs",
+                frame_clock->output_name,
+                frame_clock->max_update_margin.current_us,
+                frame_clock->max_update_margin.current_us + adjustment_us);
+
+  frame_clock->max_update_margin.current_us += adjustment_us;
+  frame_clock->max_update_margin.set_time_us = now_us;
 }
 
 void
@@ -574,9 +647,8 @@ clutter_frame_clock_notify_presented (ClutterFrameClock *frame_clock,
   if (frame_info->kms_ready_time_us ||
       frame_clock->ever_got_measurements)
     {
-      int64_t to_flip_us, to_kms_ready_us = 0;
+      int64_t to_flip_us, to_kms_ready_us = 0, update_duration_us;
       int64_t kms_ready_time_us = frame_info->kms_ready_time_us;
-      int64_t max_duration_us;
       const char *ready_name = "(no ready time)";
 
       to_flip_us = presented_frame->flip_time_us - dispatch_time_us;
@@ -597,25 +669,12 @@ clutter_frame_clock_notify_presented (ClutterFrameClock *frame_clock,
                     presented_frame->dispatch_lateness_us,
                     to_flip_us, to_kms_ready_us, ready_name);
 
-      max_duration_us = get_max_update_duration_us (frame_clock);
+      update_duration_us = MIN (MAX (to_kms_ready_us, to_flip_us),
+                                3 * frame_clock->refresh_interval_us);
 
-      frame_clock->shortterm_max_update_duration_us =
-        CLAMP (presented_frame->dispatch_lateness_us +
-               MAX (to_kms_ready_us, to_flip_us) +
-               frame_clock->deadline_evasion_us,
-               frame_clock->shortterm_max_update_duration_us,
-               3 * frame_clock->refresh_interval_us);
-
-      if (frame_clock->shortterm_max_update_duration_us > max_duration_us)
-        {
-          CLUTTER_NOTE (FRAME_TIMINGS,
-                        "%s maximum update duration updated: %ldµs → %ldµs",
-                        frame_clock->output_name,
-                        max_duration_us,
-                        frame_clock->shortterm_max_update_duration_us);
-        }
-
-      maybe_update_longterm_max_duration_us (frame_clock, frame_info);
+      adjust_update_duration_estimates (frame_clock,
+                                        update_duration_us,
+                                        presented_frame->dispatch_lateness_us);
 
       presented_frame->got_measurements = TRUE;
       frame_clock->ever_got_measurements = TRUE;
@@ -856,6 +915,24 @@ maybe_want_triple_buffering (ClutterFrameClock *frame_clock)
 }
 
 static gboolean
+clutter_frame_clock_estimate_min_update_time_us (ClutterFrameClock *frame_clock,
+                                                 int64_t           *min_update_time_estimate_us)
+{
+  if (!frame_clock->ever_got_measurements ||
+      G_UNLIKELY (clutter_paint_debug_flags &
+                  CLUTTER_DEBUG_DISABLE_DYNAMIC_MAX_RENDER_TIME))
+    return FALSE;
+
+  /* Estimate the minimum total update duration */
+  *min_update_time_estimate_us =
+    frame_clock->min_update_duration_us +
+    frame_clock->deadline_evasion_us +
+    frame_clock->vblank_duration_us;
+
+  return TRUE;
+}
+
+static gboolean
 clutter_frame_clock_estimate_max_update_time_us (ClutterFrameClock *frame_clock,
                                                  int64_t           *max_update_time_estimate_us)
 {
@@ -881,12 +958,13 @@ clutter_frame_clock_estimate_max_update_time_us (ClutterFrameClock *frame_clock,
    *   both of these things need to happen before the vblank, and they are done
    *   in parallel.
    * - The duration of vertical blank.
-   * - A constant to account for variations in the above estimates.
+   * - A margin to account for variations in the above estimates.
    */
   *max_update_time_estimate_us =
-    get_max_update_duration_us (frame_clock) +
+    frame_clock->max_update_duration_us +
+    frame_clock->deadline_evasion_us +
     frame_clock->vblank_duration_us +
-    clutter_max_render_time_constant_us;
+    get_max_update_time_margin_us (frame_clock);
 
   *max_update_time_estimate_us = CLAMP (*max_update_time_estimate_us, 0,
                                         maximum_us);
@@ -997,37 +1075,21 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE_AND_SCHEDULED:
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE_AND_SCHEDULED_NOW:
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE_AND_SCHEDULED_LATER:
-      if (frame_clock->next_presentation->target_presentation_time_us > 0)
-        {
-          next_smooth_presentation_time_us =
-            frame_clock->next_presentation->target_presentation_time_us +
-            refresh_interval_us;
-        }
-      else
-        {
-          next_smooth_presentation_time_us = last_presentation_time_us +
-                                             2 * refresh_interval_us;
-        }
+      next_smooth_presentation_time_us =
+        MAX (frame_clock->next_presentation->target_presentation_time_us +
+             refresh_interval_us,
+             last_presentation_time_us + 2 * refresh_interval_us);
       break;
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_TWO:
       g_warn_if_reached ();  /* quad buffering would be a bug */
-      if (frame_clock->next_next_presentation->target_presentation_time_us > 0)
-        {
-          next_smooth_presentation_time_us =
-            frame_clock->next_next_presentation->target_presentation_time_us +
-            refresh_interval_us;
-        }
-      else if (frame_clock->next_presentation->target_presentation_time_us > 0)
-        {
-          next_smooth_presentation_time_us =
-            frame_clock->next_presentation->target_presentation_time_us +
-            2 * refresh_interval_us;
-        }
-      else
-        {
-          next_smooth_presentation_time_us = last_presentation_time_us +
-                                             3 * refresh_interval_us;
-        }
+      next_smooth_presentation_time_us =
+        MAX (frame_clock->next_next_presentation->target_presentation_time_us +
+             refresh_interval_us,
+             frame_clock->next_presentation->target_presentation_time_us +
+             2 * refresh_interval_us);
+      next_smooth_presentation_time_us =
+        MAX (next_smooth_presentation_time_us,
+             last_presentation_time_us + 3 * refresh_interval_us);
       break;
     }
 
@@ -1058,25 +1120,42 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
     }
   else
     {
-      if (next_presentation_time_us - max_update_time_estimate_us < now_us)
-        {
-          int64_t min_update_time_estimate_us =
-            (int64_t) (refresh_interval_us * SYNC_DELAY_FALLBACK_FRACTION);
+      next_update_time_us =
+        next_presentation_time_us - max_update_time_estimate_us;
 
-          if (maybe_want_triple_buffering (frame_clock))
-            min_update_time_estimate_us += refresh_interval_us;
-
-          if (min_update_time_estimate_us > max_update_time_estimate_us)
-            min_update_time_estimate_us = max_update_time_estimate_us;
-
-          while (next_presentation_time_us - min_update_time_estimate_us <
-                 now_us)
-            next_presentation_time_us += refresh_interval_us;
-        }
-
-      next_update_time_us = next_presentation_time_us - max_update_time_estimate_us;
       if (next_update_time_us < now_us)
-        next_update_time_us = now_us;
+        {
+          int64_t min_update_time_estimate_us;
+
+          if (clutter_frame_clock_estimate_min_update_time_us (frame_clock,
+                                                               &min_update_time_estimate_us))
+            {
+              next_update_time_us =
+                next_presentation_time_us - min_update_time_estimate_us;
+
+              if (next_update_time_us < now_us)
+                {
+                  next_update_time_us =
+                    mtk_extrapolate_next_interval_boundary (next_update_time_us,
+                                                            now_us,
+                                                            refresh_interval_us);
+                  next_presentation_time_us =
+                    next_update_time_us + min_update_time_estimate_us;
+                }
+
+              if (next_presentation_time_us - max_update_time_estimate_us < now_us)
+                next_update_time_us = now_us;
+            }
+          else
+            {
+              next_update_time_us =
+                mtk_extrapolate_next_interval_boundary (next_update_time_us,
+                                                        now_us,
+                                                        refresh_interval_us);
+              next_presentation_time_us =
+                next_update_time_us + max_update_time_estimate_us;
+            }
+        }
 
       *out_next_update_time_us = next_update_time_us;
       *out_next_presentation_time_us = next_presentation_time_us;
@@ -1848,10 +1927,14 @@ clutter_frame_clock_get_max_render_time_debug_info (ClutterFrameClock *frame_clo
 
   g_string_append_printf (string, "\nVblank duration: %ld µs +",
                           frame_clock->vblank_duration_us);
-  g_string_append_printf (string, "\nUpdate duration: %ld µs +",
-                          get_max_update_duration_us (frame_clock));
-  g_string_append_printf (string, "\nConstant: %d µs",
-                          clutter_max_render_time_constant_us);
+  g_string_append_printf (string, "\nDeadline evasion: %ld µs +",
+                          frame_clock->deadline_evasion_us);
+  g_string_append_printf (string, "\nMaximum update duration: %ld µs +",
+                          frame_clock->max_update_duration_us);
+  g_string_append_printf (string, "\nMinimum update duration: %ld µs +",
+                          frame_clock->min_update_duration_us);
+  g_string_append_printf (string, "\nMargin: %ld µs",
+                          get_max_update_time_margin_us (frame_clock));
 
   return string;
 }
