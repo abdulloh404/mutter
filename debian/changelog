@@ -1,3 +1,12 @@
+mutter (50.1-0ubuntu2.3) UNRELEASED; urgency=medium
+
+  [ Thomas Chen ]
+  * Add ubuntu/output-kms-Filter-fallback-modes-by-panel-supported-refre.patch:
+    Fix listing unsupported refresh rate for panels on Intel Platform.
+    (LP: #2163136)
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 19 Aug 2026 13:08:21 +0800
+
 mutter (50.1-0ubuntu2.2) resolute; urgency=medium
 
   * d/p: Fix same-window drag-and-drop on touchscreen (LP: #2151278)
