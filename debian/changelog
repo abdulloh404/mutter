@@ -1,4 +1,4 @@
-mutter (50.1-0ubuntu2.3) UNRELEASED; urgency=medium
+mutter (50.1-0ubuntu2.3) resolute; urgency=medium
 
   [ Thomas Chen ]
   * Add ubuntu/output-kms-Filter-fallback-modes-by-panel-supported-refre.patch:
@@ -10,7 +10,7 @@ mutter (50.1-0ubuntu2.3) UNRELEASED; urgency=medium
     and ubuntu/tests-monitor-orientation-Add-auto-rotate-test-for-phones.patch
     to fix auto-rotation failure. (LP: #2161055)
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 19 Aug 2026 13:08:21 +0800
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 19 Aug 2026 13:36:13 +0800
 
 mutter (50.1-0ubuntu2.2) resolute; urgency=medium
 
