@@ -1,3 +1,9 @@
+mutter (50.3-2) UNRELEASED; urgency=medium
+
+  * d/watch: Only watch for version 50.x on this branch
+
+ -- Simon McVittie <smcv@debian.org>  Sat, 22 Aug 2026 16:08:21 +0100
+
 mutter (50.3-1) unstable; urgency=medium
 
   * Team upload
