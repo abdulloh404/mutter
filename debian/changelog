@@ -1,3 +1,13 @@
+mutter (51~beta-2) UNRELEASED; urgency=medium
+
+  [ Jeremy Bícha ]
+  * Clean up after debhelper compat 14 and lintian 2.139.0
+
+  [ Simon McVittie ]
+  * Merge packaging from unstable
+
+ -- Simon McVittie <smcv@debian.org>  Sun, 23 Aug 2026 13:31:59 +0100
+
 mutter (51~beta-1) experimental; urgency=medium
 
   [ Daniel van Vugt ]
