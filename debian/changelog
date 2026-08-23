@@ -1,3 +1,14 @@
+mutter (51~beta-1ubuntu2) stonking; urgency=medium
+
+  * Drop ubuntu/clutter-frame-clock-Separate-high-latency-and-low-latency.patch
+    because the higher frame rate it aimed for was at the expense of phase
+    consistency which is more distracting during kinetic scrolling.
+      Also reintroducing a while loop that doesn't exist in 51.beta is not a
+    safe approach while the new patch has not been retested against the bugs
+    it was fixing.
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Sun, 23 Aug 2026 18:06:54 +0800
+
 mutter (51~beta-1ubuntu1) stonking; urgency=medium
 
   * Merge with debian version 50~beta-1 (LP: #2162155, LP: #2127758)
