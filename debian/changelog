@@ -31,6 +31,14 @@ mutter (51~beta-1) experimental; urgency=medium
 
  -- Jeremy Bícha <jbicha@ubuntu.com>  Mon, 03 Aug 2026 12:07:04 +0200
 
+mutter (50.4-1) unstable; urgency=medium
+
+  * Team upload
+  * d/watch: Only watch for version 50.x on this branch
+  * New upstream release
+
+ -- Simon McVittie <smcv@debian.org>  Sun, 23 Aug 2026 13:28:16 +0100
+
 mutter (50.3-1) unstable; urgency=medium
 
   * Team upload
