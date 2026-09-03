@@ -41,7 +41,7 @@
 typedef struct _CoglGlFbo
 {
   GLuint fbo_handle;
-  GList *renderbuffers;
+  CoglRenderbuffers *renderbuffers;
 } CoglGlFbo;
 
 struct _CoglGlFramebufferFbo
@@ -52,6 +52,15 @@ struct _CoglGlFramebufferFbo
 
   gboolean dirty_bitmasks;
   CoglFramebufferBits bits;
+};
+
+struct _CoglRenderbuffers
+{
+  CoglDriver *driver;
+  grefcount refcount;
+  GLuint depth_stencil_handle;
+  GLuint depth_handle;
+  GLuint stencil_handle;
 };
 
 G_DEFINE_FINAL_TYPE (CoglGlFramebufferFbo, cogl_gl_framebuffer_fbo,
@@ -209,15 +218,84 @@ cogl_gl_framebuffer_fbo_bind (CoglGlFramebuffer *gl_framebuffer,
   GE (driver, glBindFramebuffer (target, gl_framebuffer_fbo->gl_fbo.fbo_handle));
 }
 
-static GList *
-try_creating_renderbuffers (CoglContext                *ctx,
-                            int                         width,
-                            int                         height,
-                            CoglOffscreenAllocateFlags  flags)
+static void
+cogl_renderbuffers_unref (CoglRenderbuffers *renderbuffers)
 {
-  CoglDriver *driver = cogl_context_get_driver (ctx);
-  GList *renderbuffers = NULL;
-  GLuint gl_depth_stencil_handle;
+  CoglDriver *driver = renderbuffers->driver;
+
+  g_return_if_fail (renderbuffers);
+
+  if (!g_ref_count_dec (&renderbuffers->refcount))
+    return;
+
+  if (renderbuffers->depth_stencil_handle)
+    {
+      GE (driver,
+          glDeleteRenderbuffers (1, &renderbuffers->depth_stencil_handle));
+    }
+
+  if (renderbuffers->depth_handle)
+    GE (driver, glDeleteRenderbuffers (1, &renderbuffers->depth_handle));
+  if (renderbuffers->stencil_handle)
+    GE (driver, glDeleteRenderbuffers (1, &renderbuffers->stencil_handle));
+
+  g_free (renderbuffers);
+}
+
+static CoglRenderbuffers *
+cogl_renderbuffers_ref (CoglRenderbuffers *renderbuffers)
+{
+  g_ref_count_inc (&renderbuffers->refcount);
+  return renderbuffers;
+}
+
+static void
+cogl_renderbuffers_bind (CoglRenderbuffers *renderbuffers)
+{
+  CoglDriver *driver = renderbuffers->driver;
+  GLuint depth_handle, stencil_handle;
+
+  if (renderbuffers->depth_stencil_handle)
+    {
+      depth_handle = stencil_handle = renderbuffers->depth_stencil_handle;
+    }
+  else
+    {
+      depth_handle = renderbuffers->depth_handle;
+      stencil_handle = renderbuffers->stencil_handle;
+    }
+
+  if (depth_handle)
+    {
+      GE (driver, glFramebufferRenderbuffer (GL_FRAMEBUFFER,
+                                             GL_DEPTH_ATTACHMENT,
+                                             GL_RENDERBUFFER,
+                                             depth_handle));
+    }
+
+  if (stencil_handle)
+    {
+      GE (driver, glFramebufferRenderbuffer (GL_FRAMEBUFFER,
+                                             GL_STENCIL_ATTACHMENT,
+                                             GL_RENDERBUFFER,
+                                             stencil_handle));
+    }
+}
+
+static CoglRenderbuffers *
+cogl_renderbuffers_new (CoglDriver                 *driver,
+                        int                         width,
+                        int                         height,
+                        CoglOffscreenAllocateFlags  flags)
+{
+  CoglRenderbuffers *renderbuffers;
+
+  if (flags)
+    {
+      renderbuffers = g_new0 (CoglRenderbuffers, 1);
+      g_ref_count_init (&renderbuffers->refcount);
+      renderbuffers->driver = driver;
+    }
 
   if (flags & COGL_OFFSCREEN_ALLOCATE_FLAG_DEPTH_STENCIL)
     {
@@ -243,77 +321,37 @@ try_creating_renderbuffers (CoglContext                *ctx,
         }
 
       /* Create a renderbuffer for depth and stenciling */
-      GE (driver, glGenRenderbuffers (1, &gl_depth_stencil_handle));
-      GE (driver, glBindRenderbuffer (GL_RENDERBUFFER, gl_depth_stencil_handle));
+      GE (driver, glGenRenderbuffers (1, &renderbuffers->depth_stencil_handle));
+      GE (driver, glBindRenderbuffer (GL_RENDERBUFFER,
+                                      renderbuffers->depth_stencil_handle));
       GE (driver, glRenderbufferStorage (GL_RENDERBUFFER, format,
                                          width, height));
       GE (driver, glBindRenderbuffer (GL_RENDERBUFFER, 0));
-
-
-      GE (driver, glFramebufferRenderbuffer (GL_FRAMEBUFFER,
-                                             GL_STENCIL_ATTACHMENT,
-                                             GL_RENDERBUFFER,
-                                             gl_depth_stencil_handle));
-      GE (driver, glFramebufferRenderbuffer (GL_FRAMEBUFFER,
-                                             GL_DEPTH_ATTACHMENT,
-                                             GL_RENDERBUFFER,
-                                             gl_depth_stencil_handle));
-      renderbuffers =
-        g_list_prepend (renderbuffers,
-                        GUINT_TO_POINTER (gl_depth_stencil_handle));
     }
 
   if (flags & COGL_OFFSCREEN_ALLOCATE_FLAG_DEPTH)
     {
-      GLuint gl_depth_handle;
-
-      GE (driver, glGenRenderbuffers (1, &gl_depth_handle));
-      GE (driver, glBindRenderbuffer (GL_RENDERBUFFER, gl_depth_handle));
+      GE (driver, glGenRenderbuffers (1, &renderbuffers->depth_handle));
+      GE (driver, glBindRenderbuffer (GL_RENDERBUFFER,
+                                      renderbuffers->depth_handle));
       /* For now we just ask for GL_DEPTH_COMPONENT16 since this is all that's
        * available under GLES */
       GE (driver, glRenderbufferStorage (GL_RENDERBUFFER, GL_DEPTH_COMPONENT16,
                                          width, height));
       GE (driver, glBindRenderbuffer (GL_RENDERBUFFER, 0));
-      GE (driver, glFramebufferRenderbuffer (GL_FRAMEBUFFER,
-                                             GL_DEPTH_ATTACHMENT,
-                                             GL_RENDERBUFFER, gl_depth_handle));
-      renderbuffers =
-        g_list_prepend (renderbuffers, GUINT_TO_POINTER (gl_depth_handle));
     }
 
   if (flags & COGL_OFFSCREEN_ALLOCATE_FLAG_STENCIL)
     {
-      GLuint gl_stencil_handle;
-
-      GE (driver, glGenRenderbuffers (1, &gl_stencil_handle));
-      GE (driver, glBindRenderbuffer (GL_RENDERBUFFER, gl_stencil_handle));
+      GE (driver, glGenRenderbuffers (1, &renderbuffers->stencil_handle));
+      GE (driver, glBindRenderbuffer (GL_RENDERBUFFER,
+                                      renderbuffers->stencil_handle));
       GE (driver, glRenderbufferStorage (GL_RENDERBUFFER, GL_STENCIL_INDEX8,
                                          width, height));
       GE (driver, glBindRenderbuffer (GL_RENDERBUFFER, 0));
-      GE (driver, glFramebufferRenderbuffer (GL_FRAMEBUFFER,
-                                             GL_STENCIL_ATTACHMENT,
-                                             GL_RENDERBUFFER, gl_stencil_handle));
-      renderbuffers =
-        g_list_prepend (renderbuffers, GUINT_TO_POINTER (gl_stencil_handle));
     }
 
   return renderbuffers;
-}
-
-static void
-delete_renderbuffers (CoglContext *ctx,
-                      GList       *renderbuffers)
-{
-  CoglDriver *driver = cogl_context_get_driver (ctx);
-  GList *l;
-
-  for (l = renderbuffers; l; l = l->next)
-    {
-      GLuint renderbuffer = GPOINTER_TO_UINT (l->data);
-      GE (driver, glDeleteRenderbuffers (1, &renderbuffer));
-    }
-
-  g_list_free (renderbuffers);
 }
 
 /*
@@ -362,11 +400,11 @@ try_creating_fbo (CoglContext                 *ctx,
 
   if (flags)
     {
-      gl_fbo->renderbuffers =
-        try_creating_renderbuffers (ctx,
-                                    texture_level_width,
-                                    texture_level_height,
-                                    flags);
+      gl_fbo->renderbuffers = cogl_renderbuffers_new (driver,
+                                                      texture_level_width,
+                                                      texture_level_height,
+                                                      flags);
+      cogl_renderbuffers_bind (gl_fbo->renderbuffers);
     }
 
   /* Make sure it's complete */
@@ -376,8 +414,7 @@ try_creating_fbo (CoglContext                 *ctx,
     {
       GE (driver, glDeleteFramebuffers (1, &gl_fbo->fbo_handle));
 
-      delete_renderbuffers (ctx, gl_fbo->renderbuffers);
-      gl_fbo->renderbuffers = NULL;
+      g_clear_pointer (&gl_fbo->renderbuffers, cogl_renderbuffers_unref);
 
       return FALSE;
     }
@@ -525,6 +562,30 @@ cogl_gl_framebuffer_fbo_new (CoglFramebuffer                    *framebuffer,
     }
 }
 
+static CoglRenderbuffers *
+cogl_gl_framebuffer_fbo_peek_renderbuffers (CoglFramebufferDriver *driver)
+{
+  CoglGlFramebufferFbo *gl_framebuffer_fbo = COGL_GL_FRAMEBUFFER_FBO (driver);
+
+  return gl_framebuffer_fbo->gl_fbo.renderbuffers;
+}
+
+static void
+cogl_gl_framebuffer_fbo_bind_renderbuffers (CoglFramebufferDriver *driver,
+                                            CoglRenderbuffers     *renderbuffers)
+{
+  CoglGlFramebufferFbo *gl_framebuffer_fbo = COGL_GL_FRAMEBUFFER_FBO (driver);
+  CoglGlFbo *gl_fbo = &gl_framebuffer_fbo->gl_fbo;
+
+  if (gl_fbo->renderbuffers == renderbuffers)
+    return;
+
+  cogl_renderbuffers_bind (cogl_renderbuffers_ref (renderbuffers));
+
+  g_clear_pointer (&gl_fbo->renderbuffers, cogl_renderbuffers_unref);
+  gl_fbo->renderbuffers = renderbuffers;
+}
+
 static void
 cogl_gl_framebuffer_fbo_dispose (GObject *object)
 {
@@ -532,13 +593,13 @@ cogl_gl_framebuffer_fbo_dispose (GObject *object)
   CoglFramebufferDriver *fb_driver = COGL_FRAMEBUFFER_DRIVER (gl_framebuffer_fbo);
   CoglFramebuffer *framebuffer =
     cogl_framebuffer_driver_get_framebuffer (fb_driver);
-  CoglContext *ctx = cogl_framebuffer_get_context (framebuffer);
 
-  delete_renderbuffers (ctx, gl_framebuffer_fbo->gl_fbo.renderbuffers);
-  gl_framebuffer_fbo->gl_fbo.renderbuffers = NULL;
+  g_clear_pointer (&gl_framebuffer_fbo->gl_fbo.renderbuffers,
+                   cogl_renderbuffers_unref);
 
   if (gl_framebuffer_fbo->gl_fbo.fbo_handle)
     {
+      CoglContext *ctx = cogl_framebuffer_get_context (framebuffer);
       CoglDriver *driver = cogl_context_get_driver (ctx);
 
       GE (driver, glDeleteFramebuffers (1,
@@ -568,6 +629,8 @@ cogl_gl_framebuffer_fbo_class_init (CoglGlFramebufferFboClass *klass)
 
   driver_class->query_bits = cogl_gl_framebuffer_fbo_query_bits;
   driver_class->discard_buffers = cogl_gl_framebuffer_fbo_discard_buffers;
+  driver_class->bind_renderbuffers = cogl_gl_framebuffer_fbo_bind_renderbuffers;
+  driver_class->peek_renderbuffers = cogl_gl_framebuffer_fbo_peek_renderbuffers;
 
   gl_framebuffer_class->bind = cogl_gl_framebuffer_fbo_bind;
 }

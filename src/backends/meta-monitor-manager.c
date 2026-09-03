@@ -61,6 +61,7 @@
 #include "meta/main.h"
 #include "meta/meta-enum-types.h"
 #include "meta/meta-orientation-manager.h"
+#include "mtk/mtk.h"
 
 #include "meta-dbus-display-config.h"
 
@@ -123,6 +124,7 @@ typedef struct _MetaMonitorManagerPrivate
   uint32_t backlight_serial;
 
   gboolean power_save_inhibit_orientation_tracking;
+  gboolean orientation_unmanaged_inhibited;
 } MetaMonitorManagerPrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE (MetaMonitorManager, meta_monitor_manager,
@@ -176,6 +178,8 @@ meta_monitor_manager_set_primary_logical_monitor (MetaMonitorManager *manager,
                                                   MetaLogicalMonitor *logical_monitor)
 {
   manager->primary_logical_monitor = logical_monitor;
+  g_list_foreach (manager->logical_monitors,
+                  (GFunc) meta_logical_monitor_clear_primary, NULL);
   if (logical_monitor)
     meta_logical_monitor_make_primary (logical_monitor);
 }
@@ -363,7 +367,7 @@ prepare_shutdown (MetaBackend        *backend,
 
   priv->shutting_down = TRUE;
 
-  g_clear_handle_id (&priv->reload_monitor_manager_id, g_source_remove);
+  g_clear_handle_id (&priv->reload_monitor_manager_id, mtk_source_remove);
 }
 
 /**
@@ -479,8 +483,10 @@ on_virtual_monitor_destroyed (MetaVirtualMonitor *virtual_monitor,
   if (!priv->shutting_down && !priv->reload_monitor_manager_id)
     {
       priv->reload_monitor_manager_id =
-        g_idle_add_once ((GSourceOnceFunc) meta_monitor_manager_reload,
-                         manager);
+        mtk_idle_add_once ((GSourceOnceFunc) meta_monitor_manager_reload,
+                           manager);
+      mtk_source_set_name_by_id (priv->reload_monitor_manager_id,
+                                 "[mutter] meta_monitor_manager_reload");
     }
 }
 
@@ -979,6 +985,34 @@ handle_initial_orientation_change (MetaOrientationManager *orientation_manager,
   return TRUE;
 }
 
+/*
+ * Inhibit orientation tracking only when the panel orientation is unmanaged
+ * and the initial orientation has already been read. Before the initial read
+ * the sensor must be claimable so handle_initial_orientation_change() can run.
+ */
+static void
+sync_orientation_unmanaged_inhibit (MetaMonitorManager *manager)
+{
+  MetaMonitorManagerPrivate *priv =
+    meta_monitor_manager_get_instance_private (manager);
+  MetaOrientationManager *orientation_manager =
+    meta_backend_get_orientation_manager (manager->backend);
+  gboolean should_inhibit;
+
+  should_inhibit = !manager->panel_orientation_managed &&
+                   priv->initial_orient_change_done;
+
+  if (priv->orientation_unmanaged_inhibited == should_inhibit)
+    return;
+
+  priv->orientation_unmanaged_inhibited = should_inhibit;
+
+  if (should_inhibit)
+    meta_orientation_manager_inhibit_tracking (orientation_manager);
+  else
+    meta_orientation_manager_uninhibit_tracking (orientation_manager);
+}
+
 static void
 orientation_changed (MetaMonitorManager *manager)
 {
@@ -990,13 +1024,11 @@ orientation_changed (MetaMonitorManager *manager)
   if (!priv->initial_orient_change_done)
     {
       priv->initial_orient_change_done = TRUE;
-      if (handle_initial_orientation_change (orientation_manager, manager))
-        {
-          meta_orientation_manager_inhibit_tracking (orientation_manager);
-          return;
-        }
 
-      meta_orientation_manager_inhibit_tracking (orientation_manager);
+      sync_orientation_unmanaged_inhibit (manager);
+
+      if (handle_initial_orientation_change (orientation_manager, manager))
+        return;
     }
 
   if (!manager->panel_orientation_managed)
@@ -1120,23 +1152,18 @@ update_panel_orientation_managed (MetaMonitorManager *manager)
   meta_dbus_display_config_set_panel_orientation_managed (manager->display_config,
                                                           manager->panel_orientation_managed);
 
-  if (panel_orientation_managed)
-    {
-      meta_orientation_manager_uninhibit_tracking (orientation_manager);
+  sync_orientation_unmanaged_inhibit (manager);
 
-      /* Claiming the sensor is asynchronous. We listen to
-       * MetaOrientationManager::sensor-active to rotate to the current orientation
-       * once the sensor is claimed.
-       */
-    }
-  else
+  /* When transitioning to managed, claiming the sensor is asynchronous; we
+   * listen to MetaOrientationManager::sensor-active to rotate to the current
+   * orientation once it's claimed. When transitioning to unmanaged, rotate
+   * back to a normal transform.
+   */
+  if (!panel_orientation_managed)
     {
       MetaMonitorsConfig *current_config =
         meta_monitor_config_manager_get_current (manager->config_manager);
 
-      meta_orientation_manager_inhibit_tracking (orientation_manager);
-
-      /* Rotate back to normal transform when orientation goes unmanaged */
       if (current_config)
         {
           g_autoptr (MetaMonitorsConfig) config = NULL;
@@ -1207,7 +1234,8 @@ update_night_light_supported (MetaMonitorManager *manager)
         {
           MetaCrtc *crtc = l_crtc->data;
 
-          if (meta_crtc_get_gamma_lut_size (crtc) > 0)
+          if (meta_crtc_get_gamma_lut_size (crtc) > 0 ||
+              meta_crtc_is_ctm_supported (crtc))
             {
               night_light_supported = TRUE;
               break;
@@ -1429,10 +1457,10 @@ meta_monitor_manager_dispose (GObject *object)
   g_clear_object (&manager->display_config);
   g_clear_object (&manager->config_manager);
 
-  g_clear_handle_id (&manager->persistent_timeout_id, g_source_remove);
-  g_clear_handle_id (&manager->restore_config_id, g_source_remove);
-  g_clear_handle_id (&priv->switch_config_handle_id, g_source_remove);
-  g_clear_handle_id (&priv->reload_monitor_manager_id, g_source_remove);
+  g_clear_handle_id (&manager->persistent_timeout_id, mtk_source_remove);
+  g_clear_handle_id (&manager->restore_config_id, mtk_source_remove);
+  g_clear_handle_id (&priv->switch_config_handle_id, mtk_source_remove);
+  g_clear_handle_id (&priv->reload_monitor_manager_id, mtk_source_remove);
 
   G_OBJECT_CLASS (meta_monitor_manager_parent_class)->dispose (object);
 }
@@ -2050,11 +2078,11 @@ request_persistent_confirmation (MetaMonitorManager *manager)
   int timeout_s;
 
   timeout_s = meta_monitor_manager_get_display_configuration_timeout (manager);
-  manager->persistent_timeout_id = g_timeout_add_seconds_once (timeout_s,
-                                                               save_config_timeout,
-                                                               manager);
-  g_source_set_name_by_id (manager->persistent_timeout_id,
-                           "[mutter] save_config_timeout");
+  manager->persistent_timeout_id = mtk_timeout_add_seconds_once (timeout_s,
+                                                                 save_config_timeout,
+                                                                 manager);
+  mtk_source_set_name_by_id (manager->persistent_timeout_id,
+                             "[mutter] save_config_timeout");
 
   g_signal_emit (manager, signals[CONFIRM_DISPLAY_CHANGE], 0);
 }
@@ -3035,8 +3063,8 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
 
   if (method != META_MONITORS_CONFIG_METHOD_VERIFY)
     {
-      g_clear_handle_id (&manager->restore_config_id, g_source_remove);
-      g_clear_handle_id (&manager->persistent_timeout_id, g_source_remove);
+      g_clear_handle_id (&manager->restore_config_id, mtk_source_remove);
+      g_clear_handle_id (&manager->persistent_timeout_id, mtk_source_remove);
     }
 
   if (!meta_monitor_manager_apply_monitors_config (manager,
@@ -3070,8 +3098,8 @@ meta_monitor_manager_confirm_configuration (MetaMonitorManager *manager,
   if (!manager->persistent_timeout_id)
     return;
 
-  g_clear_handle_id (&manager->restore_config_id, g_source_remove);
-  g_clear_handle_id (&manager->persistent_timeout_id, g_source_remove);
+  g_clear_handle_id (&manager->restore_config_id, mtk_source_remove);
+  g_clear_handle_id (&manager->persistent_timeout_id, mtk_source_remove);
 
   if (ok)
     {
@@ -3080,7 +3108,9 @@ meta_monitor_manager_confirm_configuration (MetaMonitorManager *manager,
   else
     {
       manager->restore_config_id =
-        g_idle_add_once ((GSourceOnceFunc) restore_previous_config, manager);
+        mtk_idle_add_once ((GSourceOnceFunc) restore_previous_config, manager);
+      mtk_source_set_name_by_id (manager->restore_config_id,
+                                 "[mutter] restore_previous_config");
     }
 }
 
@@ -4124,7 +4154,7 @@ meta_monitor_manager_reload (MetaMonitorManager *manager)
   MetaMonitorManagerPrivate *priv =
     meta_monitor_manager_get_instance_private (manager);
 
-  g_clear_handle_id (&priv->reload_monitor_manager_id, g_source_remove);
+  g_clear_handle_id (&priv->reload_monitor_manager_id, mtk_source_remove);
 
   meta_monitor_manager_read_current_state (manager);
   meta_monitor_manager_reconfigure (manager);
@@ -4311,11 +4341,13 @@ meta_monitor_manager_switch_config (MetaMonitorManager          *manager,
   data->monitor_manager = manager;
   data->config_type = config_type;
 
-  g_clear_handle_id (&priv->switch_config_handle_id, g_source_remove);
-  priv->switch_config_handle_id = g_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
-                                                   switch_config_idle_cb,
-                                                   data,
-                                                   g_free);
+  g_clear_handle_id (&priv->switch_config_handle_id, mtk_source_remove);
+  priv->switch_config_handle_id = mtk_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
+                                                     switch_config_idle_cb,
+                                                     data,
+                                                     g_free);
+  mtk_source_set_name_by_id (priv->switch_config_handle_id,
+                             "[mutter] switch_config_idle_cb");
 }
 
 gboolean

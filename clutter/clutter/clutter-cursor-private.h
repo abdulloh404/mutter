@@ -31,15 +31,12 @@ CLUTTER_EXPORT
 void clutter_cursor_invalidate (ClutterCursor *cursor);
 
 CLUTTER_EXPORT
-gboolean clutter_cursor_realize_texture (ClutterCursor *cursor);
+void clutter_cursor_set_scale (ClutterCursor *cursor,
+                               float          scale);
 
 CLUTTER_EXPORT
-void clutter_cursor_set_texture_scale (ClutterCursor *cursor,
-                                       float          scale);
-
-CLUTTER_EXPORT
-void clutter_cursor_set_texture_transform (ClutterCursor       *cursor,
-                                           MtkMonitorTransform  transform);
+void clutter_cursor_set_transform (ClutterCursor       *cursor,
+                                   MtkMonitorTransform  transform);
 
 CLUTTER_EXPORT
 void clutter_cursor_set_viewport_src_rect (ClutterCursor         *cursor,
@@ -49,15 +46,24 @@ CLUTTER_EXPORT
 void clutter_cursor_reset_viewport_src_rect (ClutterCursor *cursor);
 
 CLUTTER_EXPORT
-CoglTexture * clutter_cursor_get_texture (ClutterCursor *cursor,
-                                          int           *hot_x,
-                                          int           *hot_y);
+void clutter_cursor_get_geometry (ClutterCursor *cursor,
+                                  int           *width,
+                                  int           *height,
+                                  int           *hot_x,
+                                  int           *hot_y);
 
 CLUTTER_EXPORT
-float clutter_cursor_get_texture_scale (ClutterCursor *cursor);
+uint8_t * clutter_cursor_get_data (ClutterCursor *cursor,
+                                   int           *out_stride);
 
 CLUTTER_EXPORT
-MtkMonitorTransform clutter_cursor_get_texture_transform (ClutterCursor *cursor);
+CoglTexture * clutter_cursor_get_texture (ClutterCursor *cursor);
+
+CLUTTER_EXPORT
+float clutter_cursor_get_scale (ClutterCursor *cursor);
+
+CLUTTER_EXPORT
+MtkMonitorTransform clutter_cursor_get_transform (ClutterCursor *cursor);
 
 CLUTTER_EXPORT
 const graphene_rect_t * clutter_cursor_get_viewport_src_rect (ClutterCursor *cursor);

@@ -3,7 +3,7 @@
  *
  * A Low Level GPU Graphics and Utilities API
  *
- * Copyright (C) 2012 Intel Corporation.
+ * Copyright (C) 2025 Red Hat.
  *
  * Permission is hereby granted, free of charge, to any person
  * obtaining a copy of this software and associated documentation
@@ -24,25 +24,52 @@
  * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
- *
- *
  */
 
 #pragma once
 
-#if !defined(COGL_COMPILATION) && !defined(COGL_ENABLE_MUTTER_API)
-#error "cogl-gl-header.h should only be included when compiling Cogl"
+#if !defined(__COGL_H_INSIDE__) && !defined(COGL_COMPILATION)
+#error "Only <cogl/cogl.h> can be included directly."
 #endif
 
-#include "config.h"
+#include <glib-object.h>
 
-#if defined(HAVE_GL)
-#include <GL/gl.h>
-#elif defined(HAVE_GLES2)
-#include <GLES2/gl2.h>
-#include <GLES2/gl2ext.h>
-#endif
+#include "cogl/cogl-driver.h"
+#include "cogl/cogl-renderer.h"
 
-#ifndef GL_OES_EGL_image
-#define GLeglImageOES void *
-#endif
+G_BEGIN_DECLS
+
+typedef struct _CoglDriverGLPrivate CoglDriverGLPrivate;
+
+#define COGL_TYPE_DRIVER_GL (cogl_driver_gl_get_type ())
+
+COGL_EXPORT
+G_DECLARE_DERIVABLE_TYPE (CoglDriverGL,
+                          cogl_driver_gl,
+                          COGL,
+                          DRIVER_GL,
+                          CoglDriver)
+
+/**
+ * cogl_driver_gl_get_private: (skip)
+ */
+COGL_EXPORT
+CoglDriverGLPrivate *cogl_driver_gl_get_private (CoglDriverGL * driver);
+
+COGL_EXPORT
+unsigned int cogl_driver_gl_get_gl_error (CoglDriverGL *driver);
+
+/**
+ * cogl_driver_gl_get_gl_extensions:
+ *
+ * Returns: (transfer full): a %NULL-terminated array of extension strings
+ */
+COGL_EXPORT
+char ** cogl_driver_gl_get_gl_extensions (CoglDriverGL *driver,
+                                          CoglRenderer *renderer);
+
+COGL_EXPORT
+gboolean cogl_check_extension (const char   *name,
+                               char * const *ext);
+
+G_END_DECLS

@@ -50,8 +50,6 @@ struct _CoglDriverClass
 
   const char * (* get_vendor) (CoglDriver *driver);
 
-  gboolean (* is_hardware_accelerated) (CoglDriver *driver);
-
   CoglGraphicsResetStatus (* get_graphics_reset_status) (CoglDriver *driver);
 
   gboolean (* update_features) (CoglDriver   *driver,
@@ -104,6 +102,16 @@ struct _CoglDriverClass
   void (* set_uniform) (CoglDriver           *driver,
                         GLint                 location,
                         const CoglBoxedValue *value);
+
+  void (* pipeline_pre_change_notify) (CoglDriver        *driver,
+                                       CoglPipeline      *pipeline,
+                                       CoglPipelineState  change,
+                                       const CoglColor   *new_color);
+
+  void (* pipeline_layer_pre_change_notify) (CoglDriver             *driver,
+                                             CoglPipeline           *owner,
+                                             CoglPipelineLayer      *layer,
+                                             CoglPipelineLayerState  change);
 };
 
 

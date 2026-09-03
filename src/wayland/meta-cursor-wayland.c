@@ -37,7 +37,6 @@ struct _MetaCursorWayland
   CoglTexture *texture;
   int hot_x;
   int hot_y;
-  gboolean invalidated;
 };
 
 G_DEFINE_TYPE (MetaCursorWayland,
@@ -45,34 +44,9 @@ G_DEFINE_TYPE (MetaCursorWayland,
                CLUTTER_TYPE_CURSOR)
 
 static gboolean
-meta_cursor_wayland_realize_texture (ClutterCursor *cursor)
-{
-  MetaCursorWayland *cursor_wayland;
-
-  cursor_wayland = META_CURSOR_WAYLAND (cursor);
-
-  if (cursor_wayland->invalidated)
-    {
-      cursor_wayland->invalidated = FALSE;
-      return TRUE;
-    }
-
-  return FALSE;
-}
-
-static gboolean
 meta_cursor_wayland_is_animated (ClutterCursor *cursor)
 {
   return FALSE;
-}
-
-static void
-meta_cursor_wayland_invalidate (ClutterCursor *cursor)
-{
-  MetaCursorWayland *cursor_wayland;
-
-  cursor_wayland = META_CURSOR_WAYLAND (cursor);
-  cursor_wayland->invalidated = TRUE;
 }
 
 static void
@@ -99,7 +73,7 @@ meta_cursor_wayland_prepare_at (ClutterCursor *cursor,
   if (logical_monitor)
     {
       int surface_scale;
-      float texture_scale;
+      float scale;
 #ifdef HAVE_XWAYLAND
       MetaXWaylandManager *xwayland_manager =
         &surface->compositor->xwayland_manager;
@@ -111,15 +85,15 @@ meta_cursor_wayland_prepare_at (ClutterCursor *cursor,
         surface_scale = surface->applied_state.scale;
 
       if (surface->viewport.has_dst_size)
-        texture_scale = 1.0f;
+        scale = 1.0f;
       else if (meta_backend_is_stage_views_scaled (backend))
-        texture_scale = 1.0f / surface_scale;
+        scale = 1.0f / surface_scale;
       else
-        texture_scale = (meta_logical_monitor_get_scale (logical_monitor) /
-                         surface_scale);
+        scale = (meta_logical_monitor_get_scale (logical_monitor) /
+                 surface_scale);
 
-      clutter_cursor_set_texture_scale (cursor, texture_scale);
-      clutter_cursor_set_texture_transform (cursor, surface->buffer_transform);
+      clutter_cursor_set_scale (cursor, scale);
+      clutter_cursor_set_transform (cursor, surface->buffer_transform);
 
       if (surface->viewport.has_src_rect)
         {
@@ -165,17 +139,42 @@ meta_cursor_wayland_prepare_at (ClutterCursor *cursor,
   meta_wayland_surface_notify_preferred_scale_monitor (surface);
 }
 
-static CoglTexture *
-meta_cursor_wayland_get_texture (ClutterCursor *cursor,
-                                 int           *hot_x,
-                                 int           *hot_y)
+static void
+meta_cursor_wayland_get_geometry (ClutterCursor *cursor,
+                                  int           *width,
+                                  int           *height,
+                                  int           *hot_x,
+                                  int           *hot_y)
 {
   MetaCursorWayland *cursor_wayland = META_CURSOR_WAYLAND (cursor);
 
+  if (width)
+    {
+      if (cursor_wayland->texture)
+        *width = cogl_texture_get_width (cursor_wayland->texture);
+      else
+        *width = 0;
+    }
+
+  if (height)
+    {
+      if (cursor_wayland->texture)
+        *height = cogl_texture_get_height (cursor_wayland->texture);
+      else
+        *height = 0;
+    }
+
   if (hot_x)
     *hot_x = cursor_wayland->hot_x;
+
   if (hot_y)
     *hot_y = cursor_wayland->hot_y;
+}
+
+static CoglTexture *
+meta_cursor_wayland_get_texture (ClutterCursor *cursor)
+{
+  MetaCursorWayland *cursor_wayland = META_CURSOR_WAYLAND (cursor);
 
   return cursor_wayland->texture;
 }
@@ -260,10 +259,9 @@ meta_cursor_wayland_class_init (MetaCursorWaylandClass *klass)
 
   object_class->finalize = meta_cursor_wayland_finalize;
 
-  cursor_class->realize_texture = meta_cursor_wayland_realize_texture;
-  cursor_class->invalidate = meta_cursor_wayland_invalidate;
   cursor_class->is_animated = meta_cursor_wayland_is_animated;
   cursor_class->prepare_at = meta_cursor_wayland_prepare_at;
+  cursor_class->get_geometry = meta_cursor_wayland_get_geometry;
   cursor_class->get_texture = meta_cursor_wayland_get_texture;
 }
 
@@ -277,5 +275,5 @@ meta_cursor_wayland_set_texture (MetaCursorWayland *cursor_wayland,
   cursor_wayland->hot_y = hot_y;
   g_set_object (&cursor_wayland->texture, texture);
 
-  clutter_cursor_emit_texture_changed (CLUTTER_CURSOR (cursor_wayland));
+  clutter_cursor_emit_image_changed (CLUTTER_CURSOR (cursor_wayland));
 }

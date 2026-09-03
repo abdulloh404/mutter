@@ -34,6 +34,7 @@
 #endif
 
 #include "clutter/clutter.h"
+#include "cogl/cogl.h"
 #include "compositor/meta-surface-actor-wayland.h"
 #include "core/events.h"
 #include "core/meta-context-private.h"
@@ -355,9 +356,13 @@ ensure_source_for_stage_view (MetaWaylandCompositor *compositor,
   source = g_hash_table_lookup (priv->frame_callback_sources, stage_view);
   if (!source)
     {
+      g_autoptr (GMainContext) main_context = NULL;
+
+      main_context = g_main_context_ref_thread_default ();
+
       source = frame_callback_source_new (compositor, stage_view);
       g_hash_table_insert (priv->frame_callback_sources, stage_view, source);
-      g_source_attach (source, NULL);
+      g_source_attach (source, main_context);
       g_source_unref (source);
     }
 
@@ -876,16 +881,16 @@ meta_wayland_init_egl (MetaWaylandCompositor *compositor)
     meta_wayland_compositor_get_instance_private (compositor);
   MetaContext *context = meta_wayland_compositor_get_context (compositor);
   MetaBackend *backend = meta_context_get_backend (context);
-  MetaEgl *egl = meta_backend_get_egl (backend);
   ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
   CoglContext *cogl_context =
     clutter_backend_get_cogl_context (clutter_backend);
-  EGLDisplay egl_display = cogl_context_get_egl_display (cogl_context);
+  CoglRendererEGL *renderer_egl =
+    COGL_RENDERER_EGL (cogl_context_get_renderer (cogl_context));
   g_autoptr (GError) error = NULL;
 
-  if (!meta_egl_has_extensions (egl, egl_display, NULL,
-                                "EGL_WL_bind_wayland_display",
-                                NULL))
+  if (!cogl_renderer_egl_has_extensions (renderer_egl, NULL,
+                                         "EGL_WL_bind_wayland_display",
+                                         NULL))
     {
       meta_topic (META_DEBUG_WAYLAND,
                   "Not binding Wayland display, missing extension");
@@ -895,10 +900,9 @@ meta_wayland_init_egl (MetaWaylandCompositor *compositor)
   meta_topic (META_DEBUG_WAYLAND,
               "Binding Wayland EGL display");
 
-  if (meta_egl_bind_wayland_display (egl,
-                                     egl_display,
-                                     compositor->wayland_display,
-                                     &error))
+  if (cogl_renderer_egl_bind_wayland_display (renderer_egl,
+                                              compositor->wayland_display,
+                                              &error))
     priv->is_wayland_egl_display_bound = TRUE;
   else
     g_warning ("Failed to bind Wayland display: %s", error->message);
@@ -932,11 +936,14 @@ meta_wayland_compositor_new (MetaContext *context)
 {
   MetaBackend *backend = meta_context_get_backend (context);
   ClutterActor *stage = meta_backend_get_stage (backend);
+  g_autoptr (GMainContext) main_context = NULL;
   MetaWaylandCompositor *compositor;
   GSource *wayland_event_source;
 #ifdef HAVE_XWAYLAND
   MetaX11DisplayPolicy x11_display_policy;
 #endif
+
+  main_context = g_main_context_ref_thread_default ();
 
   compositor = g_object_new (META_TYPE_WAYLAND_COMPOSITOR, NULL);
   compositor->context = context;
@@ -953,7 +960,7 @@ meta_wayland_compositor_new (MetaContext *context)
    * according to the X protocol.
    */
   g_source_set_priority (wayland_event_source, META_PRIORITY_EVENTS + 1);
-  g_source_attach (wayland_event_source, NULL);
+  g_source_attach (wayland_event_source, main_context);
   compositor->source = wayland_event_source;
   g_source_unref (wayland_event_source);
 

@@ -44,6 +44,8 @@
 #include "cogl/driver/gl/cogl-pipeline-gl-private.h"
 #include "cogl/driver/gl/cogl-texture-gl-private.h"
 
+#include "cogl/driver/gl/cogl-pipeline-fragend-glsl-private.h"
+#include "cogl/driver/gl/cogl-pipeline-vertend-glsl-private.h"
 #include "cogl/driver/gl/cogl-pipeline-progend-glsl-private.h"
 #include "cogl/driver/gl/cogl-driver-gl-private.h"
 
@@ -166,31 +168,6 @@ _cogl_bind_gl_texture_transient (CoglContext *ctx,
   GE (driver, glBindTexture (gl_target, gl_texture));
 
   unit->dirty_gl_texture = TRUE;
-}
-
-void
-_cogl_delete_gl_texture (CoglContext *ctx,
-                         CoglDriver  *driver,
-                         GLuint       gl_texture)
-{
-  CoglDriverGL *driver_gl = COGL_DRIVER_GL (driver);
-  CoglDriverGLPrivate *priv = cogl_driver_gl_get_private (driver_gl);
-  int i;
-
-  for (i = 0; i < priv->texture_units->len; i++)
-    {
-      CoglTextureUnit *unit =
-        &g_array_index (priv->texture_units, CoglTextureUnit, i);
-
-      if (unit->gl_texture == gl_texture)
-        {
-          unit->gl_texture = 0;
-          unit->gl_target = 0;
-          unit->dirty_gl_texture = FALSE;
-        }
-    }
-
-  GE (driver, glDeleteTextures (1, &gl_texture));
 }
 
 /* Whenever the underlying GL texture storage of a CoglTexture is
@@ -407,7 +384,8 @@ typedef struct
 } CoglPipelineFlushLayerState;
 
 static gboolean
-flush_layers_common_gl_state_cb (CoglPipelineLayer *layer, void *user_data)
+flush_layers_common_gl_state_cb (CoglPipelineLayer *layer,
+                                 void              *user_data)
 {
   CoglPipelineFlushLayerState *flush_state = user_data;
   CoglContext *ctx = layer->owner->context;
@@ -462,7 +440,7 @@ flush_layers_common_gl_state_cb (CoglPipelineLayer *layer, void *user_data)
        * _cogl_pipeline_flush_gl_state().
        *
        * NB: we get notified whenever glDeleteTextures is used (see
-       * _cogl_delete_gl_texture()) where we invalidate
+       * cogl_texture_2d_gl_dispose()) where we invalidate
        * unit->gl_texture references to deleted textures so it's safe
        * to compare unit->gl_texture with gl_texture.  (Without the
        * hook it would be possible to delete a GL texture and create a
@@ -663,8 +641,6 @@ compare_layer_differences_cb (CoglPipelineLayer *layer, void *user_data)
 typedef struct
 {
   CoglFramebuffer *framebuffer;
-  const CoglPipelineVertend *vertend;
-  const CoglPipelineFragend *fragend;
   CoglPipeline *pipeline;
   unsigned long *layer_differences;
   gboolean error_adding_layer;
@@ -675,16 +651,15 @@ vertend_add_layer_cb (CoglPipelineLayer *layer,
                       void *user_data)
 {
   CoglPipelineAddLayerState *state = user_data;
-  const CoglPipelineVertend *vertend = state->vertend;
   CoglPipeline *pipeline = state->pipeline;
   int unit_index = _cogl_pipeline_layer_get_unit_index (layer);
 
   /* Either generate per layer code snippets or setup the
    * fixed function glTexEnv for each layer... */
-  if (!G_LIKELY (vertend->add_layer (pipeline,
-                                     layer,
-                                     state->layer_differences[unit_index],
-                                     state->framebuffer)))
+  if (!G_LIKELY (cogl_pipeline_vertend_glsl_add_layer (pipeline,
+                                                       layer,
+                                                       state->layer_differences[unit_index],
+                                                       state->framebuffer)))
     {
       state->error_adding_layer = TRUE;
       return FALSE;
@@ -698,15 +673,14 @@ fragend_add_layer_cb (CoglPipelineLayer *layer,
                       void *user_data)
 {
   CoglPipelineAddLayerState *state = user_data;
-  const CoglPipelineFragend *fragend = state->fragend;
   CoglPipeline *pipeline = state->pipeline;
   int unit_index = _cogl_pipeline_layer_get_unit_index (layer);
 
   /* Either generate per layer code snippets or setup the
    * fixed function glTexEnv for each layer... */
-  if (!G_LIKELY (fragend->add_layer (pipeline,
-                                     layer,
-                                     state->layer_differences[unit_index])))
+  if (!G_LIKELY (cogl_pipeline_fragend_glsl_add_layer (pipeline,
+                                                       layer,
+                                                       state->layer_differences[unit_index])))
     {
       state->error_adding_layer = TRUE;
       return FALSE;
@@ -778,7 +752,6 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
   int n_layers;
   unsigned long *layer_differences;
   CoglTextureUnit *unit1;
-  const CoglPipelineProgend *progend;
 
   COGL_STATIC_TIMER (pipeline_flush_timer,
                      "Mainloop", /* parent */
@@ -894,11 +867,7 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
 
   do
     {
-      const CoglPipelineVertend *vertend;
-      const CoglPipelineFragend *fragend;
       CoglPipelineAddLayerState state;
-
-      progend = _cogl_pipeline_progend;
 
       if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_SHOW_SOURCE)))
         {
@@ -909,17 +878,14 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
                      pipeline->name ? pipeline->name : "N\\A");
         }
 
-      if (G_UNLIKELY (!progend->start (pipeline)))
+      if (G_UNLIKELY (!cogl_pipeline_progend_glsl_start (pipeline)))
         continue;
 
-      vertend = _cogl_pipeline_vertend;
-
-      vertend->start (pipeline,
-                      n_layers,
-                      pipelines_difference);
+      cogl_pipeline_vertend_glsl_start (pipeline,
+                                        n_layers,
+                                        pipelines_difference);
 
       state.framebuffer = framebuffer;
-      state.vertend = vertend;
       state.pipeline = pipeline;
       state.layer_differences = layer_differences;
       state.error_adding_layer = FALSE;
@@ -931,7 +897,7 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
       if (G_UNLIKELY (state.error_adding_layer))
         continue;
 
-      if (G_UNLIKELY (!vertend->end (pipeline, pipelines_difference)))
+      if (G_UNLIKELY (!cogl_pipeline_vertend_glsl_end (pipeline, pipelines_difference)))
         continue;
 
       /* Now prepare the fragment processing state (fragend)
@@ -941,12 +907,9 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
        * ctx->codegen_source_buffer as a scratch buffer.
        */
 
-      fragend = _cogl_pipeline_fragend;
-      state.fragend = fragend;
-
-      fragend->start (pipeline,
-                      n_layers,
-                      pipelines_difference);
+      cogl_pipeline_fragend_glsl_start (pipeline,
+                                        n_layers,
+                                        pipelines_difference);
 
       _cogl_pipeline_foreach_layer_internal (pipeline,
                                              fragend_add_layer_cb,
@@ -955,11 +918,10 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
       if (G_UNLIKELY (state.error_adding_layer))
         continue;
 
-      if (G_UNLIKELY (!fragend->end (pipeline, pipelines_difference)))
+      if (G_UNLIKELY (!cogl_pipeline_fragend_glsl_end (pipeline, pipelines_difference)))
         continue;
 
-      if (progend->end)
-        progend->end (pipeline, pipelines_difference);
+      cogl_pipeline_progend_glsl_end (pipeline, pipelines_difference);
       break;
     }
   while (0);
@@ -972,7 +934,6 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
    * XXX: The issue should largely go away when we switch to using
    * weak pipelines for overrides.
    */
-  g_object_ref (pipeline);
   cogl_context_set_current_pipeline (ctx, pipeline);
   cogl_context_set_current_pipeline_changes_since_flush (ctx, 0);
   cogl_context_set_current_pipeline_with_color_attrib (ctx, with_color_attrib);
@@ -980,8 +941,6 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
   cogl_context_set_current_pipeline_age (ctx, pipeline->age);
 
 done:
-
-  progend = _cogl_pipeline_progend;
 
   /* We can't assume the color will be retained between flushes when
    * using the glsl progend because the generic attribute values are
@@ -1008,8 +967,7 @@ done:
   /* Give the progend a chance to update any uniforms that might not
    * depend on the pipeline state. This is used on GLES2 to update the
    * matrices */
-  if (progend->pre_paint)
-    progend->pre_paint (pipeline, framebuffer);
+  cogl_pipeline_progend_glsl_pre_paint (pipeline, framebuffer);
 
   /* Handle the fact that OpenGL associates texture filter and wrap
    * modes with the texture objects not the texture units... */

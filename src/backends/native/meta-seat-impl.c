@@ -691,15 +691,25 @@ meta_seat_impl_notify_key_in_impl (MetaSeatImpl       *seat_impl,
       queue_event (seat_impl, state_event);
     }
 
-  if (state == 0 ||             /* key release */
-      !seat_impl->repeat ||
-      !xkb_keymap_key_repeats (xkb_state_get_keymap (seat_impl->xkb),
-                               keycode))
+  if (state == 0)              /* key release */
+    {
+      if (seat_impl->repeat_key == key)
+        {
+          seat_impl->repeat_count = 0;
+          meta_seat_impl_clear_repeat_source (seat_impl);
+        }
+      return;
+    }
+
+  if (!seat_impl->repeat)
     {
       seat_impl->repeat_count = 0;
       meta_seat_impl_clear_repeat_source (seat_impl);
       return;
     }
+
+  if (!xkb_keymap_key_repeats (xkb_state_get_keymap (seat_impl->xkb), keycode))
+    return;
 
   if (state == 1)               /* key press */
     seat_impl->repeat_count = 0;
@@ -1027,10 +1037,19 @@ meta_seat_impl_notify_button_in_impl (MetaSeatImpl       *seat_impl,
   if (device_native->last_tool)
     {
       GDesktopStylusButtonAction action;
-      int tool_button_nr = meta_evdev_tool_button_to_clutter (evdev_button);
+      ClutterInputDeviceTool *tool = device_native->last_tool;
 
-      /* Apply the button event code as per the tool mapping */
-      action = meta_input_device_tool_native_get_button_code_in_impl (device_native->last_tool, tool_button_nr);
+      if (clutter_input_device_tool_get_eraser_button (tool) == evdev_button)
+        {
+          action = meta_input_device_tool_native_get_eraser_button_code_in_impl (tool);
+        }
+      else
+        {
+          int tool_button_nr = meta_evdev_tool_button_to_clutter (evdev_button);
+
+          /* Apply the button event code as per the tool mapping */
+          action = meta_input_device_tool_native_get_button_code_in_impl (tool, tool_button_nr);
+        }
       switch (action)
         {
         case G_DESKTOP_STYLUS_BUTTON_ACTION_DEFAULT:
@@ -3263,7 +3282,6 @@ meta_seat_impl_initable_init (GInitable     *initable,
 
   seat_impl->input_context = g_main_context_new ();
   seat_impl->main_context = g_main_context_ref_thread_default ();
-  g_assert (seat_impl->main_context == g_main_context_default ());
 
   seat_impl->input_thread =
     g_thread_try_new ("Mutter Input Thread",

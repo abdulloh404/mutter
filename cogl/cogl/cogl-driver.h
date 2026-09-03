@@ -34,6 +34,8 @@
 #error "Only <cogl/cogl.h> can be included directly."
 #endif
 
+#include "cogl/cogl-pixel-format.h"
+
 /**
  * CoglGraphicsResetStatus:
  * @COGL_GRAPHICS_RESET_STATUS_NO_ERROR:
@@ -66,16 +68,6 @@ G_DECLARE_DERIVABLE_TYPE (CoglDriver,
 #define COGL_TYPE_DRIVER (cogl_driver_get_type ())
 
 typedef struct _CoglDriverClass CoglDriverClass;
-
-/**
- * cogl_driver_is_hardware_accelerated:
- * @driver: a #CoglDriver
- *
- * Returns: %TRUE if the @driver is hardware accelerated, or %FALSE if
- * not.
- */
-COGL_EXPORT
-gboolean cogl_driver_is_hardware_accelerated (CoglDriver *driver);
 
 COGL_EXPORT_TEST
 const char * cogl_driver_get_vendor (CoglDriver *driver);

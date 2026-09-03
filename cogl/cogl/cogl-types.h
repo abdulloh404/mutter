@@ -274,6 +274,8 @@ typedef enum /*< prefix=COGL_READ_PIXELS >*/
   COGL_READ_PIXELS_COLOR_BUFFER = 1L << 0
 } CoglReadPixelsFlags;
 
+typedef enum _CoglFramebufferState CoglFramebufferState;
+
 typedef struct _CoglAttribute CoglAttribute;
 typedef struct _CoglAttributeBuffer CoglAttributeBuffer;
 typedef struct _CoglAtlas CoglAtlas;
@@ -284,10 +286,12 @@ typedef struct _CoglContext CoglContext;
 typedef struct _CoglDisplay CoglDisplay;
 typedef struct _CoglFrameInfo CoglFrameInfo;
 typedef struct _CoglIndices CoglIndices;
+typedef struct _CoglOnscreen CoglOnscreen;
 typedef struct _CoglParamSpecColor CoglParamSpecColor;
 typedef struct _CoglPipeline CoglPipeline;
 typedef struct _CoglPixelBuffer CoglPixelBuffer;
 typedef struct _CoglPrimitive CoglPrimitive;
+typedef struct _CoglRenderbuffers CoglRenderbuffers;
 typedef struct _CoglRenderer CoglRenderer;
 typedef struct _CoglScanout CoglScanout;
 typedef struct _CoglScanoutBuffer CoglScanoutBuffer;

@@ -26,6 +26,7 @@
 #include "cogl/cogl.h"
 #include "meta/prefs.h"
 #include "meta/util.h"
+#include "third_party/xcursor/xcursor.h"
 
 typedef struct _MetaCursorImageData
 {
@@ -50,7 +51,10 @@ struct _MetaCursorXcursor
 
   int theme_scale;
   gboolean invalidated;
+  gboolean texture_invalidated;
 };
+
+static XcursorImage * meta_cursor_xcursor_get_current_image (MetaCursorXcursor *cursor_xcursor);
 
 G_DEFINE_TYPE_WITH_CODE (MetaCursorXcursor, meta_cursor_xcursor,
                          META_TYPE_CURSOR,
@@ -198,7 +202,7 @@ load_cursor_on_client (MetaCursorXcursor *cursor_xcursor,
 }
 
 static void
-load_from_current_xcursor_image (MetaCursorXcursor *cursor_xcursor)
+load_texture_from_current_xcursor_image (MetaCursorXcursor *cursor_xcursor)
 {
   MetaBackend *backend = meta_cursor_get_backend (META_CURSOR (cursor_xcursor));
   XcursorImage *xc_image;
@@ -208,7 +212,6 @@ load_from_current_xcursor_image (MetaCursorXcursor *cursor_xcursor)
   CoglContext *cogl_context;
   g_autoptr (CoglTexture) texture = NULL;
   g_autoptr (GError) error = NULL;
-  int hotspot_x, hotspot_y;
 
   xc_image = meta_cursor_xcursor_get_current_image (cursor_xcursor);
   width = (int) xc_image->width;
@@ -232,20 +235,10 @@ load_from_current_xcursor_image (MetaCursorXcursor *cursor_xcursor)
   if (!texture)
     g_warning ("Failed to allocate cursor texture: %s", error->message);
 
-  hotspot_x = ((int) roundf ((float) xc_image->xhot /
-                              cursor_xcursor->theme_scale) *
-                cursor_xcursor->theme_scale);
-  hotspot_y = ((int) roundf ((float) xc_image->yhot /
-                              cursor_xcursor->theme_scale) *
-                cursor_xcursor->theme_scale);
-
   g_set_object (&cursor_xcursor->texture, texture);
-  cursor_xcursor->hot_x = hotspot_x;
-  cursor_xcursor->hot_y = hotspot_y;
-  clutter_cursor_emit_texture_changed (CLUTTER_CURSOR (cursor_xcursor));
 }
 
-void
+static void
 meta_cursor_xcursor_set_theme_scale (MetaCursorXcursor *cursor_xcursor,
                                      int                theme_scale)
 {
@@ -257,7 +250,7 @@ meta_cursor_xcursor_set_theme_scale (MetaCursorXcursor *cursor_xcursor,
   clutter_cursor_invalidate (CLUTTER_CURSOR (cursor_xcursor));
 }
 
-void
+static void
 meta_cursor_xcursor_get_scaled_image_size (MetaCursorXcursor *cursor_xcursor,
                                            int               *width,
                                            int               *height)
@@ -285,7 +278,7 @@ meta_cursor_xcursor_is_animated (ClutterCursor *cursor)
           cursor_xcursor->xcursor_images->nimage > 1);
 }
 
-XcursorImage *
+static XcursorImage *
 meta_cursor_xcursor_get_current_image (MetaCursorXcursor *cursor_xcursor)
 {
   return cursor_xcursor->xcursor_images->images[cursor_xcursor->current_frame];
@@ -304,7 +297,7 @@ meta_cursor_xcursor_tick_frame (ClutterCursor *cursor)
   if (cursor_xcursor->current_frame >= cursor_xcursor->xcursor_images->nimage)
     cursor_xcursor->current_frame = 0;
 
-  load_from_current_xcursor_image (cursor_xcursor);
+  clutter_cursor_invalidate (cursor);
 }
 
 static unsigned int
@@ -319,7 +312,7 @@ meta_cursor_xcursor_get_current_frame_time (ClutterCursor *cursor)
   return xcursor_images->images[cursor_xcursor->current_frame]->delay;
 }
 
-static gboolean
+static void
 load_cursor_from_theme (MetaCursorXcursor *cursor_xcursor)
 {
   XcursorImages *xcursor_images = NULL;
@@ -355,27 +348,31 @@ load_cursor_from_theme (MetaCursorXcursor *cursor_xcursor)
     }
 
   if (cursor_xcursor->xcursor_images == xcursor_images)
-    return FALSE;
+    return;
 
   cursor_xcursor->xcursor_images = xcursor_images;
   cursor_xcursor->current_frame = 0;
-  load_from_current_xcursor_image (cursor_xcursor);
-  return TRUE;
 }
 
-static gboolean
-meta_cursor_xcursor_realize_texture (ClutterCursor *cursor)
+static void
+meta_cursor_xcursor_realize (ClutterCursor *cursor)
 {
   MetaCursorXcursor *cursor_xcursor = META_CURSOR_XCURSOR (cursor);
-  gboolean retval = cursor_xcursor->invalidated;
+  XcursorImage *xc_image;
 
   if (!cursor_xcursor->invalidated)
-    return FALSE;
+    return;
 
-  retval = load_cursor_from_theme (cursor_xcursor);
+  load_cursor_from_theme (cursor_xcursor);
   cursor_xcursor->invalidated = FALSE;
 
-  return retval;
+  xc_image = meta_cursor_xcursor_get_current_image (cursor_xcursor);
+  cursor_xcursor->hot_x = ((int) roundf ((float) xc_image->xhot /
+                                         cursor_xcursor->theme_scale) *
+                           cursor_xcursor->theme_scale);
+  cursor_xcursor->hot_y = ((int) roundf ((float) xc_image->yhot /
+                                         cursor_xcursor->theme_scale) *
+                           cursor_xcursor->theme_scale);
 }
 
 static void
@@ -384,6 +381,8 @@ meta_cursor_xcursor_invalidate (ClutterCursor *cursor)
   MetaCursorXcursor *cursor_xcursor = META_CURSOR_XCURSOR (cursor);
 
   cursor_xcursor->invalidated = TRUE;
+  cursor_xcursor->texture_invalidated = TRUE;
+  clutter_cursor_emit_image_changed (CLUTTER_CURSOR (cursor_xcursor));
 }
 
 static void
@@ -406,7 +405,7 @@ meta_cursor_xcursor_prepare_at (ClutterCursor *cursor,
           meta_cursor_xcursor_set_theme_scale (cursor_xcursor,
                                                (int) ceiled_scale);
 
-          clutter_cursor_realize_texture (cursor);
+          meta_cursor_xcursor_realize (cursor);
           meta_cursor_xcursor_get_scaled_image_size (cursor_xcursor,
                                                      &cursor_width,
                                                      &cursor_height);
@@ -429,24 +428,64 @@ meta_cursor_xcursor_prepare_at (ClutterCursor *cursor,
         {
           meta_cursor_xcursor_set_theme_scale (cursor_xcursor,
                                                (int) logical_monitor->scale);
-          clutter_cursor_set_texture_scale (cursor, 1.0f);
+          clutter_cursor_set_scale (cursor, 1.0f);
 
           clutter_cursor_reset_viewport_dst_size (cursor);
         }
     }
 }
 
-static CoglTexture *
-meta_cursor_xcursor_get_texture (ClutterCursor *cursor,
-                                 int           *hot_x,
-                                 int           *hot_y)
+static void
+meta_cursor_xcursor_get_geometry (ClutterCursor *cursor,
+                                  int           *width,
+                                  int           *height,
+                                  int           *hot_x,
+                                  int           *hot_y)
 {
   MetaCursorXcursor *cursor_xcursor = META_CURSOR_XCURSOR (cursor);
+  XcursorImage *xc_image;
+
+  meta_cursor_xcursor_realize (cursor);
+  xc_image = meta_cursor_xcursor_get_current_image (cursor_xcursor);
+
+  if (width)
+    *width = xc_image->width;
+  if (height)
+    *height = xc_image->height;
 
   if (hot_x)
     *hot_x = cursor_xcursor->hot_x;
   if (hot_y)
     *hot_y = cursor_xcursor->hot_y;
+}
+
+static uint8_t *
+meta_cursor_xcursor_get_data (ClutterCursor *cursor,
+                              int           *out_stride)
+{
+  MetaCursorXcursor *cursor_xcursor = META_CURSOR_XCURSOR (cursor);
+  XcursorImage *xc_image;
+
+  meta_cursor_xcursor_realize (cursor);
+  xc_image = meta_cursor_xcursor_get_current_image (cursor_xcursor);
+
+  if (out_stride)
+    *out_stride = xc_image->width * sizeof (XcursorPixel);
+
+  return (uint8_t *) xc_image->pixels;
+}
+
+static CoglTexture *
+meta_cursor_xcursor_get_texture (ClutterCursor *cursor)
+{
+  MetaCursorXcursor *cursor_xcursor = META_CURSOR_XCURSOR (cursor);
+
+  if (cursor_xcursor->texture_invalidated)
+    {
+      meta_cursor_xcursor_realize (cursor);
+      load_texture_from_current_xcursor_image (cursor_xcursor);
+      cursor_xcursor->texture_invalidated = FALSE;
+    }
 
   return cursor_xcursor->texture;
 }
@@ -472,6 +511,7 @@ static void
 meta_cursor_xcursor_init (MetaCursorXcursor *cursor_xcursor)
 {
   cursor_xcursor->invalidated = TRUE;
+  cursor_xcursor->texture_invalidated = TRUE;
   cursor_xcursor->theme_scale = 1;
   cursor_xcursor->cursor_images =
     g_array_new (FALSE, FALSE, sizeof (MetaCursorImageData));
@@ -487,12 +527,13 @@ meta_cursor_xcursor_class_init (MetaCursorXcursorClass *klass)
 
   object_class->finalize = meta_cursor_xcursor_finalize;
 
-  cursor_class->realize_texture = meta_cursor_xcursor_realize_texture;
   cursor_class->invalidate = meta_cursor_xcursor_invalidate;
   cursor_class->is_animated = meta_cursor_xcursor_is_animated;
   cursor_class->tick_frame = meta_cursor_xcursor_tick_frame;
   cursor_class->get_current_frame_time =
     meta_cursor_xcursor_get_current_frame_time;
   cursor_class->prepare_at = meta_cursor_xcursor_prepare_at;
+  cursor_class->get_geometry = meta_cursor_xcursor_get_geometry;
+  cursor_class->get_data = meta_cursor_xcursor_get_data;
   cursor_class->get_texture = meta_cursor_xcursor_get_texture;
 }

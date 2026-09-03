@@ -26,7 +26,6 @@ mutter_pkg_private_deps = [
   gnome_settings_daemon_dep,
   xkbcommon_dep,
   xkbregistry_dep,
-  glycin_dep,
   libeis_dep,
   libdisplay_info_dep,
   libdrm_dep,
@@ -271,7 +270,6 @@ mutter_sources = [
   'compositor/meta-background-effect.h',
   'compositor/meta-background.c',
   'compositor/meta-background-group.c',
-  'compositor/meta-background-image.c',
   'compositor/meta-background-private.h',
   'compositor/meta-compositor-server.c',
   'compositor/meta-compositor-server.h',
@@ -429,23 +427,6 @@ if have_xwayland
     'wayland/meta-xwayland-surface.h',
     'wayland/meta-xwayland.c',
     'wayland/meta-xwayland.h',
-  ]
-endif
-
-
-if have_egl
-  mutter_sources += [
-    'backends/meta-egl.c',
-    'backends/meta-egl-ext.h',
-    'backends/meta-egl.h',
-  ]
-endif
-
-if have_gles2
-  mutter_sources += [
-    'backends/meta-gles3.c',
-    'backends/meta-gles3.h',
-    'backends/meta-gles3-table.h',
   ]
 endif
 

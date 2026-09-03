@@ -30,6 +30,7 @@
 #include "clutter/clutter-frame-private.h"
 #include "clutter/clutter-main.h"
 #include "clutter/clutter-private.h"
+#include "clutter/clutter-timeline.h"
 #include "clutter/clutter-timeline-private.h"
 #include "cogl/cogl-trace.h"
 
@@ -158,10 +159,14 @@ struct _ClutterFrameClock
 
   gboolean pending_reschedule;
   gboolean pending_reschedule_now;
+  gboolean throttle_timelines;
 
   int inhibit_count;
 
   GList *timelines;
+  int64_t timeline_target_us;
+  int64_t timeline_time_us;
+  gboolean timelines_playing;
 
   int n_missed_frames;
   int64_t missed_frame_report_time_us;
@@ -323,7 +328,8 @@ static void
 advance_timelines (ClutterFrameClock *frame_clock,
                    int64_t            time_us)
 {
-  GList *timelines;
+  gboolean any_playing = FALSE;
+  GList *timelines = NULL;
   GList *l;
 
   /* we protect ourselves from timelines being removed during
@@ -347,8 +353,65 @@ advance_timelines (ClutterFrameClock *frame_clock,
    * and leaving a dangling pointer behind.
    */
 
-  timelines = g_list_copy (frame_clock->timelines);
-  g_list_foreach (timelines, (GFunc) g_object_ref, NULL);
+  for (l = frame_clock->timelines; l; l = l->next)
+    {
+      ClutterTimeline *timeline = l->data;
+
+      timelines = g_list_prepend (timelines, g_object_ref (timeline));
+
+      if (clutter_timeline_is_playing (timeline))
+        any_playing = TRUE;
+    }
+
+  if (frame_clock->is_next_presentation_time_valid)
+    {
+      if (any_playing &&
+          frame_clock->timelines_playing &&
+          frame_clock->timeline_time_us > 0)
+        {
+          if (frame_clock->timeline_target_us <
+              frame_clock->next_presentation_time_us)
+            {
+              int64_t refresh_interval_us = frame_clock->refresh_interval_us;
+              int64_t delta_us;
+
+              frame_clock->timeline_time_us += refresh_interval_us;
+              delta_us = frame_clock->next_presentation_time_us -
+                         frame_clock->timeline_time_us;
+
+              if (delta_us > ms2us (100))
+                {
+                  CLUTTER_NOTE (FRAME_TIMINGS,
+                                "%s timelines lagging by %ld µs, resetting",
+                                frame_clock->output_name,
+                                delta_us);
+
+                  frame_clock->timeline_time_us =
+                    frame_clock->next_presentation_time_us;
+                }
+              else if (delta_us > 0)
+                {
+                  CLUTTER_NOTE (FRAME_TIMINGS,
+                                "%s timelines lagging by %ld µs, catching up",
+                                frame_clock->output_name,
+                                delta_us);
+
+                  frame_clock->timeline_time_us +=
+                    MIN (delta_us, refresh_interval_us / 32);
+                }
+
+              frame_clock->timeline_target_us =
+                frame_clock->next_presentation_time_us;
+            }
+        }
+      else
+        {
+          frame_clock->timeline_time_us =
+            frame_clock->next_presentation_time_us;
+        }
+
+      time_us = frame_clock->timeline_time_us;
+    }
 
   for (l = timelines; l; l = l->next)
     {
@@ -358,6 +421,26 @@ advance_timelines (ClutterFrameClock *frame_clock,
     }
 
   g_list_free_full (timelines, g_object_unref);
+}
+
+static void
+update_timelines_playing (ClutterFrameClock *frame_clock)
+{
+  GList *l;
+
+  frame_clock->timelines_playing = FALSE;
+
+  for (l = frame_clock->timelines; l; l = l->next)
+    {
+      ClutterTimeline *timeline = l->data;
+
+      if (!clutter_timeline_is_playing (timeline))
+        continue;
+
+      frame_clock->timelines_playing = TRUE;
+      frame_clock->throttle_timelines = FALSE;
+      return;
+    }
 }
 
 static gboolean
@@ -392,17 +475,23 @@ maybe_reschedule_update (ClutterFrameClock *frame_clock)
   if (frame_clock->pending_reschedule ||
       frame_clock->timelines)
     {
-      frame_clock->pending_reschedule = FALSE;
-
       if (frame_clock->pending_reschedule_now)
         {
           frame_clock->pending_reschedule_now = FALSE;
           clutter_frame_clock_schedule_update_now (frame_clock);
         }
-      else
+      else if (frame_clock->pending_reschedule ||
+               !frame_clock->throttle_timelines)
         {
+          frame_clock->throttle_timelines = TRUE;
           clutter_frame_clock_schedule_update (frame_clock);
         }
+      else
+        {
+          clutter_frame_clock_schedule_update_throttled (frame_clock);
+        }
+
+      frame_clock->pending_reschedule = FALSE;
       return;
     }
 
@@ -1002,6 +1091,7 @@ should_update_now (ClutterFrameClock *frame_clock,
 
 static void
 calculate_next_update_time_us (ClutterFrameClock *frame_clock,
+                               gboolean           throttle,
                                int64_t           *out_next_update_time_us,
                                int64_t           *out_next_presentation_time_us,
                                gboolean          *out_is_target_presentation_time,
@@ -1109,7 +1199,8 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
                                                  now_us),
                                             refresh_interval_us);
 
-  if (should_update_now (frame_clock,
+  if (!throttle &&
+      should_update_now (frame_clock,
                          next_presentation_time_us,
                          next_smooth_presentation_time_us))
     {
@@ -1127,7 +1218,8 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
         {
           int64_t min_update_time_estimate_us;
 
-          if (clutter_frame_clock_estimate_min_update_time_us (frame_clock,
+          if (!throttle &&
+              clutter_frame_clock_estimate_min_update_time_us (frame_clock,
                                                                &min_update_time_estimate_us))
             {
               next_update_time_us =
@@ -1374,8 +1466,9 @@ clutter_frame_clock_schedule_update_now (ClutterFrameClock *frame_clock)
     }
 }
 
-void
-clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
+static void
+schedule_update (ClutterFrameClock *frame_clock,
+                 gboolean           throttle)
 {
   int64_t next_update_time_us = -1;
 
@@ -1431,6 +1524,7 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
     {
     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
       calculate_next_update_time_us (frame_clock,
+                                     throttle,
                                      &next_update_time_us,
                                      &frame_clock->next_presentation_time_us,
                                      &frame_clock->is_target_presentation_time,
@@ -1460,6 +1554,30 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
 
   frame_clock->next_update_time_us = next_update_time_us;
   g_source_set_ready_time (frame_clock->source, next_update_time_us);
+}
+
+void
+clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
+{
+  schedule_update (frame_clock, FALSE);
+}
+
+/**
+ * clutter_frame_clock_schedule_update_throttled:
+ * @frame_clock: A #ClutterFrameClock
+ *
+ * This is a variant of clutter_frame_clock_schedule_update which doesn't allow
+ * starting dispatch ASAP to try and hit the earliest possible next presentation
+ * time.
+ *
+ * It should only be used in cases where starting dispatch ASAP could result
+ * in pathological behaviour such as dispatch running over and over multiple
+ * times in the same display refresh cycle.
+ */
+void
+clutter_frame_clock_schedule_update_throttled (ClutterFrameClock *frame_clock)
+{
+  schedule_update (frame_clock, TRUE);
 }
 
 static void
@@ -1522,6 +1640,7 @@ clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
     {
     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
       calculate_next_update_time_us (frame_clock,
+                                     FALSE,
                                      &next_update_time_us,
                                      &next_presentation_time_us,
                                      NULL,
@@ -1841,8 +1960,6 @@ clutter_frame_clock_dispatch (ClutterFrameClock *frame_clock,
   COGL_TRACE_END (ClutterFrameClockEvents);
 
   COGL_TRACE_BEGIN_SCOPED (ClutterFrameClockTimelines, "Clutter::FrameClock::advance_timelines()");
-  if (frame_clock->is_next_presentation_time_valid)
-    time_us = frame_clock->next_presentation_time_us;
   advance_timelines (frame_clock, time_us);
   COGL_TRACE_END (ClutterFrameClockTimelines);
 
@@ -1853,6 +1970,7 @@ clutter_frame_clock_dispatch (ClutterFrameClock *frame_clock,
   switch (result)
     {
     case CLUTTER_FRAME_RESULT_PENDING_PRESENTED:
+      update_timelines_playing (frame_clock);
       break;
     case CLUTTER_FRAME_RESULT_IDLE:
       /* The frame was aborted; nothing to paint/present */
@@ -2019,6 +2137,7 @@ static GSourceFuncs frame_clock_source_funcs = {
 static void
 init_frame_clock_source (ClutterFrameClock *frame_clock)
 {
+  g_autoptr (GMainContext) main_context = NULL;
   GSource *source;
   ClutterClockSource *clock_source;
   g_autofree char *name = NULL;
@@ -2040,7 +2159,8 @@ init_frame_clock_source (ClutterFrameClock *frame_clock)
   clock_source->frame_clock = frame_clock;
 
   frame_clock->source = source;
-  g_source_attach (source, NULL);
+  main_context = g_main_context_ref_thread_default ();
+  g_source_attach (source, main_context);
 }
 
 ClutterFrameClock *
