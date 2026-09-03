@@ -14,6 +14,10 @@ mutter (51~rc-0ubuntu1) UNRELEASED; urgency=medium
   * Refresh patches:
     - workarounds/Mark-several-additional-tests-as-flaky.patch
     - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
+    - ubuntu/clutter-text-Add-a-new-ellipsize-line-property.patch
+    - ubuntu/keyboard-a11y-Unlatch-sticky-modifiers-on-CLUTTER_BUTTON_.patch
+    - ubuntu/window-Add-ability-to-override-the-edge-constraints.patch
+    - ubuntu/window-Use-snapd-socket-to-get-the-application-ID.patch
   * Update symbols for 51.rc:
     - debian/libmutter-51-0.symbols
     - debian/libmutter-test-51.symbols

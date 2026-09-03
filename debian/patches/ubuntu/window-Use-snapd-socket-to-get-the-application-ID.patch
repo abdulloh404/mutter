@@ -42,10 +42,10 @@ index 5e7e09b..157177a 100644
  #mesondefine HAVE_SOUND_PLAYER
  
 diff --git a/meson.build b/meson.build
-index 0235899..749c92b 100644
+index 664457f..88402ce 100644
 --- a/meson.build
 +++ b/meson.build
-@@ -256,6 +256,15 @@ if not have_gles2
+@@ -254,6 +254,15 @@ if not have_gles2
  endif
  
  
@@ -61,7 +61,7 @@ index 0235899..749c92b 100644
  have_drm_plane_size_hint = cc.has_type('struct drm_plane_size_hint',
                                          dependencies: libdrm_dep,
                                          prefix: '#include <drm_mode.h>')
-@@ -559,6 +568,7 @@ cdata.set('HAVE_PROFILER', have_profiler)
+@@ -557,6 +566,7 @@ cdata.set('HAVE_PROFILER', have_profiler)
  cdata.set('HAVE_TIMERFD', have_timerfd)
  cdata.set('HAVE_EVENTFD', have_eventfd)
  cdata.set('HAVE_FONTS', have_fonts)
@@ -69,7 +69,7 @@ index 0235899..749c92b 100644
  cdata.set('HAVE_DRM_PLANE_SIZE_HINT', have_drm_plane_size_hint)
  cdata.set('HAVE_XKBCOMMON_KANA_COMPOSE_LEDS',
    xkbcommon_dep.version().version_compare('>= 1.8.0'))
-@@ -745,6 +755,7 @@ summary('Startup notification', have_startup_notification, section: 'Options')
+@@ -743,6 +753,7 @@ summary('Startup notification', have_startup_notification, section: 'Options')
  summary('Introspection', have_introspection, section: 'Options')
  summary('Documentation', have_documentation, section: 'Options')
  summary('Profiler', have_profiler, section: 'Options')
@@ -105,7 +105,7 @@ index 9460158..d79dcee 100644
  
  struct _MetaDisplayClass
 diff --git a/src/core/display.c b/src/core/display.c
-index 70bf58c..263dfdb 100644
+index 45b860e..ab8e3bf 100644
 --- a/src/core/display.c
 +++ b/src/core/display.c
 @@ -34,6 +34,12 @@
@@ -121,7 +121,7 @@ index 70bf58c..263dfdb 100644
  #include "backends/meta-backend-private.h"
  #include "backends/meta-cursor-xcursor.h"
  #include "backends/meta-cursor-tracker-private.h"
-@@ -905,6 +911,15 @@ meta_display_new (MetaContext  *context,
+@@ -896,6 +902,15 @@ meta_display_new (MetaContext  *context,
  
    display->sound_player = g_object_new (META_TYPE_SOUND_PLAYER, NULL);
  
@@ -137,7 +137,7 @@ index 70bf58c..263dfdb 100644
    /* Done opening new display */
    display->display_opening = FALSE;
  
-@@ -1079,6 +1094,7 @@ meta_display_close (MetaDisplay *display,
+@@ -1070,6 +1085,7 @@ meta_display_close (MetaDisplay *display,
    g_clear_object (&display->startup_notification);
    g_clear_object (&display->workspace_manager);
    g_clear_object (&display->sound_player);
@@ -146,7 +146,7 @@ index 70bf58c..263dfdb 100644
    meta_clipboard_manager_shutdown (display);
    g_clear_object (&display->selection);
 diff --git a/src/core/window.c b/src/core/window.c
-index 43981d7..dd56a09 100644
+index ae77d8a..837d3a6 100644
 --- a/src/core/window.c
 +++ b/src/core/window.c
 @@ -65,6 +65,11 @@
@@ -161,7 +161,7 @@ index 43981d7..dd56a09 100644
  #include "backends/meta-backend-private.h"
  #include "backends/meta-logical-monitor-private.h"
  #include "cogl/cogl.h"
-@@ -990,16 +995,237 @@ meta_window_update_flatpak_id (MetaWindow *window,
+@@ -996,16 +1001,237 @@ meta_window_update_flatpak_id (MetaWindow *window,
    return TRUE;
  }
  
@@ -401,7 +401,7 @@ index 43981d7..dd56a09 100644
  
    g_return_val_if_fail (pid != 0, FALSE);
    g_return_val_if_fail (window->sandboxed_app_id == NULL, FALSE);
-@@ -1026,17 +1252,53 @@ meta_window_update_snap_id (MetaWindow *window,
+@@ -1032,17 +1258,53 @@ meta_window_update_snap_id (MetaWindow *window,
    if (contents_end)
      security_label_contents_size = contents_end - contents_start;
  
@@ -462,7 +462,7 @@ index 43981d7..dd56a09 100644
  }
  
 diff --git a/src/meson.build b/src/meson.build
-index e1e7d57..4774b0a 100644
+index bb20a0e..50edac8 100644
 --- a/src/meson.build
 +++ b/src/meson.build
 @@ -24,6 +24,7 @@ mutter_pkg_private_deps = [
@@ -472,4 +472,4 @@ index e1e7d57..4774b0a 100644
 +  snapd_support_dep,
    xkbcommon_dep,
    xkbregistry_dep,
-   glycin_dep,
+   libeis_dep,
