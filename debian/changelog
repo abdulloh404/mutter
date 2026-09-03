@@ -1,4 +1,4 @@
-mutter (51~beta-2) UNRELEASED; urgency=medium
+mutter (51~rc-1) UNRELEASED; urgency=medium
 
   [ Jeremy Bícha ]
   * Clean up after debhelper compat 14 and lintian 2.139.0
@@ -6,7 +6,13 @@ mutter (51~beta-2) UNRELEASED; urgency=medium
   [ Simon McVittie ]
   * Merge packaging from unstable
 
- -- Simon McVittie <smcv@debian.org>  Sun, 23 Aug 2026 13:31:59 +0100
+  [ Daniel van Vugt ]
+  * New upstream release 51.rc
+  * debian/control:
+    - Drop dependency on Glycin per release 51.rc
+    - Bump libinput requirement to 1.31 per release 51.beta
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Thu, 03 Sep 2026 15:58:54 +0800
 
 mutter (51~beta-1) experimental; urgency=medium
 
