@@ -39,30 +39,13 @@
 #include "cogl/cogl-texture-2d-private.h"
 #include "cogl/cogl-texture-driver.h"
 #include "cogl/cogl-context-private.h"
-#include "cogl/cogl-journal-private.h"
-#include "cogl/cogl-framebuffer-private.h"
-#include "cogl/driver/gl/cogl-texture-2d-gl-private.h"
-#include "cogl/driver/gl/cogl-driver-gl-private.h"
 
 #include <string.h>
 #include <math.h>
 
-G_DEFINE_FINAL_TYPE (CoglTexture2D, cogl_texture_2d, COGL_TYPE_TEXTURE)
+G_DEFINE_ABSTRACT_TYPE (CoglTexture2D, cogl_texture_2d, COGL_TYPE_TEXTURE)
 
 
-static void
-cogl_texture_2d_dispose (GObject *object)
-{
-  CoglTexture2D *tex_2d = COGL_TEXTURE_2D (object);
-  CoglTexture *tex = COGL_TEXTURE (tex_2d);
-  CoglTextureDriver *texture_driver = cogl_texture_get_driver (tex);
-  CoglTextureDriverClass *tex_driver_class =
-    COGL_TEXTURE_DRIVER_GET_CLASS (texture_driver);
-
-  tex_driver_class->texture_2d_free (texture_driver, tex_2d);
-
-  G_OBJECT_CLASS (cogl_texture_2d_parent_class)->dispose (object);
-}
 
 void
 cogl_texture_2d_set_auto_mipmap (CoglTexture2D *tex,
@@ -80,8 +63,11 @@ _cogl_texture_2d_create_base (CoglContext *ctx,
 {
   CoglDriver *driver = cogl_context_get_driver (ctx);
   CoglTextureDriver *tex_driver = cogl_driver_create_texture_driver (driver);
+  CoglTextureDriverClass *tex_driver_klass =
+    COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
+  GType tex_type = tex_driver_klass->texture_2d_get_type (tex_driver);
 
-  CoglTexture2D *tex_2d = g_object_new (COGL_TYPE_TEXTURE_2D,
+  CoglTexture2D *tex_2d = g_object_new (tex_type,
                                         "context", ctx,
                                         "texture-driver", tex_driver,
                                         "width", width,
@@ -90,63 +76,35 @@ _cogl_texture_2d_create_base (CoglContext *ctx,
                                         "format", internal_format,
                                         NULL);
 
-  tex_2d->mipmaps_dirty = TRUE;
-  tex_2d->auto_mipmap = TRUE;
-  tex_2d->is_get_data_supported = TRUE;
-
-  tex_2d->gl_target = GL_TEXTURE_2D;
-
   return COGL_TEXTURE (tex_2d);
 }
 
-static gboolean
-_cogl_texture_2d_allocate (CoglTexture *tex,
-                           GError **error)
-{
-  CoglTextureDriver *tex_driver = cogl_texture_get_driver (tex);
-  CoglTextureDriverClass *tex_driver_klass =
-    COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
-
-  return tex_driver_klass->texture_2d_allocate (tex_driver, tex, error);
-}
-
 void
-_cogl_texture_2d_copy_from_framebuffer (CoglTexture2D *tex_2d,
-                                        int src_x,
-                                        int src_y,
-                                        int width,
-                                        int height,
+_cogl_texture_2d_copy_from_framebuffer (CoglTexture2D   *tex_2d,
+                                        int              src_x,
+                                        int              src_y,
+                                        int              width,
+                                        int              height,
                                         CoglFramebuffer *src_fb,
-                                        int dst_x,
-                                        int dst_y,
-                                        int level)
+                                        int              dst_x,
+                                        int              dst_y,
+                                        int              level)
 {
   CoglTexture *tex = COGL_TEXTURE (tex_2d);
-  CoglTextureDriver *tex_driver = cogl_texture_get_driver (tex);
-  CoglTextureDriverClass *tex_driver_klass =
-    COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
-
   /* Assert that the storage for this texture has been allocated */
   cogl_texture_allocate (tex, NULL); /* (abort on error) */
 
-  tex_driver_klass->texture_2d_copy_from_framebuffer (tex_driver,
-                                                      tex_2d,
-                                                      src_x,
-                                                      src_y,
-                                                      width,
-                                                      height,
-                                                      src_fb,
-                                                      dst_x,
-                                                      dst_y,
-                                                      level);
+  COGL_TEXTURE_2D_GET_CLASS (tex_2d)->copy_from_framebuffer (tex_2d,
+                                                             src_x,
+                                                             src_y,
+                                                             width,
+                                                             height,
+                                                             src_fb,
+                                                             dst_x,
+                                                             dst_y,
+                                                             level);
 
   tex_2d->mipmaps_dirty = TRUE;
-}
-
-static gboolean
-_cogl_texture_2d_is_sliced (CoglTexture *tex)
-{
-  return FALSE;
 }
 
 static gboolean
@@ -156,17 +114,17 @@ _cogl_texture_2d_can_hardware_repeat (CoglTexture *tex)
 }
 
 static void
-_cogl_texture_2d_transform_coords_to_gl (CoglTexture *tex,
-                                         float *s,
-                                         float *t)
+_cogl_texture_2d_transform_coords (CoglTexture *tex,
+                                   float       *s,
+                                   float       *t)
 {
   /* The texture coordinates map directly so we don't need to do
      anything */
 }
 
 static CoglTransformResult
-_cogl_texture_2d_transform_quad_coords_to_gl (CoglTexture *tex,
-                                              float *coords)
+_cogl_texture_2d_transform_quad_coords (CoglTexture *tex,
+                                        float       *coords)
 {
   /* The texture coordinates map directly so we don't need to do
      anything other than check for repeats */
@@ -187,85 +145,29 @@ _cogl_texture_2d_transform_quad_coords_to_gl (CoglTexture *tex,
 }
 
 static gboolean
-_cogl_texture_2d_get_gl_texture (CoglTexture *tex,
-                                 GLuint *out_gl_handle,
-                                 GLenum *out_gl_target)
-{
-  CoglTexture2D *tex_2d = COGL_TEXTURE_2D (tex);
-
-  if (out_gl_target)
-    *out_gl_target = tex_2d->gl_target;
-
-  if (out_gl_handle)
-    *out_gl_handle = tex_2d->gl_texture;
-
-  return tex_2d->gl_texture ? TRUE : FALSE;
-}
-
-static void
-_cogl_texture_2d_pre_paint (CoglTexture *tex, CoglTexturePrePaintFlags flags)
-{
-  CoglTexture2D *tex_2d = COGL_TEXTURE_2D (tex);
-
-  /* Only update if the mipmaps are dirty */
-  if ((flags & COGL_TEXTURE_NEEDS_MIPMAP) &&
-      tex_2d->auto_mipmap && tex_2d->mipmaps_dirty)
-    {
-      CoglContext *ctx = cogl_texture_get_context (tex);
-      CoglDriver *driver = cogl_context_get_driver (ctx);
-      CoglTextureDriver *tex_driver = cogl_texture_get_driver (tex);
-      CoglTextureDriverClass *tex_driver_klass =
-        COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
-
-      /* Since we are about to ask the GPU to generate mipmaps of tex, we
-       * better make sure tex is up-to-date.
-       */
-      _cogl_texture_flush_journal_rendering (tex);
-
-      if (cogl_driver_has_feature (driver, COGL_FEATURE_ID_QUIRK_GENERATE_MIPMAP_NEEDS_FLUSH) &&
-          _cogl_texture_get_associated_framebuffers (tex))
-        GE (driver, glFlush ());
-
-      tex_driver_klass->texture_2d_generate_mipmap (tex_driver, tex_2d);
-
-      tex_2d->mipmaps_dirty = FALSE;
-    }
-}
-
-static void
-_cogl_texture_2d_ensure_non_quad_rendering (CoglTexture *tex)
-{
-  /* Nothing needs to be done */
-}
-
-static gboolean
 _cogl_texture_2d_set_region (CoglTexture *tex,
-                             int src_x,
-                             int src_y,
-                             int dst_x,
-                             int dst_y,
-                             int width,
-                             int height,
-                             int level,
-                             CoglBitmap *bmp,
-                             GError **error)
+                             int          src_x,
+                             int          src_y,
+                             int          dst_x,
+                             int          dst_y,
+                             int          width,
+                             int          height,
+                             int          level,
+                             CoglBitmap  *bmp,
+                             GError     **error)
 {
   CoglTexture2D *tex_2d = COGL_TEXTURE_2D (tex);
-  CoglTextureDriver *tex_driver = cogl_texture_get_driver (tex);
-  CoglTextureDriverClass *tex_driver_klass =
-    COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
 
-  if (!tex_driver_klass->texture_2d_copy_from_bitmap (tex_driver,
-                                                      tex_2d,
-                                                      src_x,
-                                                      src_y,
-                                                      width,
-                                                      height,
-                                                      bmp,
-                                                      dst_x,
-                                                      dst_y,
-                                                      level,
-                                                      error))
+  if (!COGL_TEXTURE_2D_GET_CLASS (tex_2d)->copy_from_bitmap (tex_2d,
+                                                             src_x,
+                                                             src_y,
+                                                             width,
+                                                             height,
+                                                             bmp,
+                                                             dst_x,
+                                                             dst_y,
+                                                             level,
+                                                             error))
     {
       return FALSE;
     }
@@ -275,86 +177,39 @@ _cogl_texture_2d_set_region (CoglTexture *tex,
   return TRUE;
 }
 
-static gboolean
-_cogl_texture_2d_is_get_data_supported (CoglTexture *tex)
-{
-  CoglTexture2D *tex_2d = COGL_TEXTURE_2D (tex);
-  CoglTextureDriver *tex_driver = cogl_texture_get_driver (tex);
-  CoglTextureDriverClass *tex_driver_klass =
-    COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
-
-  return tex_driver_klass->texture_2d_is_get_data_supported (tex_driver, tex_2d);
-}
-
-static gboolean
-_cogl_texture_2d_get_data (CoglTexture *tex,
-                           CoglPixelFormat format,
-                           int rowstride,
-                           uint8_t *data)
-{
-  CoglTextureDriver *tex_driver = cogl_texture_get_driver (tex);
-  CoglTextureDriverClass *tex_driver_klass =
-    COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
-
-  if (tex_driver_klass->texture_2d_get_data)
-    {
-      CoglTexture2D *tex_2d = COGL_TEXTURE_2D (tex);
-      tex_driver_klass->texture_2d_get_data (tex_driver, tex_2d, format, rowstride, data);
-      return TRUE;
-    }
-  else
-    return FALSE;
-}
-
 static CoglPixelFormat
 _cogl_texture_2d_get_format (CoglTexture *tex)
 {
   return COGL_TEXTURE_2D (tex)->internal_format;
 }
 
-static GLenum
-_cogl_texture_2d_get_gl_format (CoglTexture *tex)
+static void
+cogl_texture_2d_foreach_leaf (CoglTexture             *tex,
+                              CoglLeafTextureCallback  callback,
+                              void                    *user_data)
 {
-  return COGL_TEXTURE_2D (tex)->gl_internal_format;
+  callback (COGL_TEXTURE_2D (tex), user_data);
 }
 
 static void
 cogl_texture_2d_class_init (CoglTexture2DClass *klass)
 {
-  GObjectClass *gobject_class = G_OBJECT_CLASS (klass);
   CoglTextureClass *texture_class = COGL_TEXTURE_CLASS (klass);
 
-  gobject_class->dispose = cogl_texture_2d_dispose;
-
-  texture_class->allocate = _cogl_texture_2d_allocate;
   texture_class->set_region = _cogl_texture_2d_set_region;
-  texture_class->is_get_data_supported = _cogl_texture_2d_is_get_data_supported;
-  texture_class->get_data = _cogl_texture_2d_get_data;
-  texture_class->is_sliced = _cogl_texture_2d_is_sliced;
   texture_class->can_hardware_repeat = _cogl_texture_2d_can_hardware_repeat;
-  texture_class->transform_coords_to_gl = _cogl_texture_2d_transform_coords_to_gl;
-  texture_class->transform_quad_coords_to_gl = _cogl_texture_2d_transform_quad_coords_to_gl;
-  texture_class->get_gl_texture = _cogl_texture_2d_get_gl_texture;
-  texture_class->gl_flush_legacy_texobj_filters = _cogl_texture_2d_gl_flush_legacy_texobj_filters;
-  texture_class->pre_paint = _cogl_texture_2d_pre_paint;
-  texture_class->ensure_non_quad_rendering = _cogl_texture_2d_ensure_non_quad_rendering;
-  texture_class->gl_flush_legacy_texobj_wrap_modes = _cogl_texture_2d_gl_flush_legacy_texobj_wrap_modes;
+  texture_class->transform_coords = _cogl_texture_2d_transform_coords;
+  texture_class->transform_quad_coords = _cogl_texture_2d_transform_quad_coords;
   texture_class->get_format = _cogl_texture_2d_get_format;
-  texture_class->get_gl_format = _cogl_texture_2d_get_gl_format;
+  texture_class->foreach_leaf_texture = cogl_texture_2d_foreach_leaf;
 }
 
 static void
 cogl_texture_2d_init (CoglTexture2D *self)
 {
-  self->gl_texture = 0;
-
-  /* We default to GL_LINEAR for both filters */
-  self->gl_legacy_texobj_min_filter = GL_LINEAR;
-  self->gl_legacy_texobj_mag_filter = GL_LINEAR;
-
-  /* Wrap mode not yet set */
-  self->gl_legacy_texobj_wrap_mode_s = GL_FALSE;
-  self->gl_legacy_texobj_wrap_mode_t = GL_FALSE;
+  self->auto_mipmap = TRUE;
+  self->mipmaps_dirty = TRUE;
+  self->is_get_data_supported = FALSE;
 }
 
 CoglTexture *
@@ -452,47 +307,6 @@ cogl_texture_2d_new_from_data (CoglContext *ctx,
 
   return tex_2d;
 }
-
-#if defined (HAVE_EGL) && defined (EGL_KHR_image_base)
-/* NB: The reason we require the width, height and format to be passed
- * even though they may seem redundant is because GLES 1/2 don't
- * provide a way to query these properties. */
-CoglTexture *
-cogl_texture_2d_new_from_egl_image (CoglContext *ctx,
-                                    int width,
-                                    int height,
-                                    CoglPixelFormat format,
-                                    EGLImageKHR image,
-                                    CoglEglImageFlags flags,
-                                    GError **error)
-{
-  CoglDriver *driver = cogl_context_get_driver (ctx);
-  CoglTextureLoader *loader;
-  CoglTexture *tex;
-
-  g_return_val_if_fail (cogl_driver_has_feature
-                        (driver,
-                        COGL_FEATURE_ID_TEXTURE_2D_FROM_EGL_IMAGE),
-                        NULL);
-
-  loader = cogl_texture_loader_new (COGL_TEXTURE_SOURCE_TYPE_EGL_IMAGE);
-  loader->src.egl_image.image = image;
-  loader->src.egl_image.width = width;
-  loader->src.egl_image.height = height;
-  loader->src.egl_image.format = format;
-  loader->src.egl_image.flags = flags;
-
-  tex = _cogl_texture_2d_create_base (ctx, width, height, format, loader);
-
-  if (!cogl_texture_allocate (COGL_TEXTURE (tex), error))
-    {
-      g_object_unref (tex);
-      return NULL;
-    }
-
-  return tex;
-}
-#endif /* defined (HAVE_EGL) && defined (EGL_KHR_image_base) */
 
 void
 _cogl_texture_2d_externally_modified (CoglTexture *texture)

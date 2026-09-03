@@ -26,6 +26,8 @@
  * SOFTWARE.
  */
 
+#include "config.h"
+
 #include "cogl/driver/gl/cogl-buffer-impl-gl-private.h"
 #include "cogl/driver/gl/cogl-driver-gl-private.h"
 #include "cogl/driver/gl/cogl-pipeline-gl-private.h"
@@ -35,6 +37,9 @@
 #include "cogl/driver/gl/cogl-gl-framebuffer-back.h"
 #include "cogl/driver/gl/cogl-texture-2d-gl-private.h"
 #include "cogl/driver/gl/cogl-texture-gl-private.h"
+#include "cogl/driver/gl/cogl-pipeline-fragend-glsl-private.h"
+#include "cogl/driver/gl/cogl-pipeline-vertend-glsl-private.h"
+#include "cogl/driver/gl/cogl-pipeline-progend-glsl-private.h"
 
 /* This is a relatively new extension */
 #ifndef GL_PURGED_CONTEXT_RESET_NV
@@ -64,16 +69,19 @@ cogl_driver_gl_dispose (GObject *object)
     cogl_driver_gl_get_instance_private (driver);
   int i;
 
-  for (i = 0; i < priv->texture_units->len; i++)
+  if (priv->texture_units)
     {
-      CoglTextureUnit *unit =
-        &g_array_index (priv->texture_units, CoglTextureUnit, i);
+      for (i = 0; i < priv->texture_units->len; i++)
+        {
+          CoglTextureUnit *unit =
+            &g_array_index (priv->texture_units, CoglTextureUnit, i);
 
-      if (unit->layer)
-        g_object_unref (unit->layer);
-      g_object_unref (unit->matrix_stack);
+          if (unit->layer)
+            g_object_unref (unit->layer);
+          g_object_unref (unit->matrix_stack);
+        }
+      g_clear_pointer (&priv->texture_units, g_array_unref);
     }
-  g_array_free (priv->texture_units, TRUE);
 
   G_OBJECT_CLASS (cogl_driver_gl_parent_class)->dispose (object);
 }
@@ -94,39 +102,6 @@ cogl_driver_gl_get_gl_vendor (CoglDriver *driver)
 {
   return cogl_driver_gl_get_gl_string (COGL_DRIVER_GL (driver),
                                        GL_VENDOR);
-}
-
-/*
- * This should arguably use something like GLX_MESA_query_renderer, but
- * a) that's GLX-only, and you could add it to EGL too but
- * b) that'd make this a winsys query when really it's not a property of
- *    the winsys but the renderer, and
- * c) only Mesa really supports it anyway, and
- * d) Mesa is the only software renderer of interest.
- *
- * So instead just check a list of known software renderer strings.
- */
-static gboolean
-cogl_driver_gl_is_hardware_accelerated (CoglDriver *driver)
-{
-  const char *renderer = cogl_driver_gl_get_gl_string (COGL_DRIVER_GL (driver),
-                                                       GL_RENDERER);
-  gboolean software;
-
-  if (!renderer)
-    {
-      g_warning ("OpenGL driver returned NULL as the renderer, "
-                 "something is wrong");
-      return TRUE;
-    }
-
-  software = strstr (renderer, "llvmpipe") != NULL ||
-             strstr (renderer, "softpipe") != NULL ||
-             strstr (renderer, "software rasterizer") != NULL ||
-             strstr (renderer, "Software Rasterizer") != NULL ||
-             strstr (renderer, "SWR");
-
-  return !software;
 }
 
 static CoglGraphicsResetStatus
@@ -459,6 +434,28 @@ cogl_driver_gl_set_uniform (CoglDriver           *driver,
 }
 
 static void
+cogl_driver_gl_pipeline_pre_change_notify (CoglDriver        *driver,
+                                           CoglPipeline      *pipeline,
+                                           CoglPipelineState  change,
+                                           const CoglColor   *new_color)
+{
+  cogl_pipeline_vertend_glsl_pre_change_notify (pipeline, change, new_color);
+  cogl_pipeline_fragend_glsl_pre_change_notify (pipeline, change, new_color);
+  cogl_pipeline_progend_glsl_pre_change_notify (pipeline, change, new_color);
+}
+
+static void
+cogl_driver_gl_pipeline_layer_pre_change_notify (CoglDriver             *driver,
+                                                 CoglPipeline           *owner,
+                                                 CoglPipelineLayer      *layer,
+                                                 CoglPipelineLayerState  change)
+{
+  cogl_pipeline_fragend_glsl_layer_pre_change_notify (owner, layer, change);
+  cogl_pipeline_vertend_glsl_layer_pre_change_notify (owner, layer, change);
+  cogl_pipeline_progend_glsl_layer_pre_change_notify (owner, layer, change);
+}
+
+static void
 cogl_driver_gl_class_init (CoglDriverGLClass *klass)
 {
   CoglDriverClass *driver_klass = COGL_DRIVER_CLASS (klass);
@@ -468,7 +465,6 @@ cogl_driver_gl_class_init (CoglDriverGLClass *klass)
 
   driver_klass->context_init = cogl_driver_gl_context_init;
   driver_klass->get_vendor = cogl_driver_gl_get_gl_vendor;
-  driver_klass->is_hardware_accelerated = cogl_driver_gl_is_hardware_accelerated;
   driver_klass->get_graphics_reset_status = cogl_driver_gl_get_graphics_reset_status;
   driver_klass->create_framebuffer_driver = cogl_driver_gl_create_framebuffer_driver;
   driver_klass->flush_framebuffer_state = cogl_driver_gl_flush_framebuffer_state;
@@ -478,6 +474,8 @@ cogl_driver_gl_class_init (CoglDriverGLClass *klass)
   driver_klass->sampler_init = cogl_driver_gl_sampler_init_init;
   driver_klass->sampler_free = cogl_driver_gl_sampler_free;
   driver_klass->set_uniform = cogl_driver_gl_set_uniform; /* XXX name is weird... */
+  driver_klass->pipeline_pre_change_notify = cogl_driver_gl_pipeline_pre_change_notify;
+  driver_klass->pipeline_layer_pre_change_notify = cogl_driver_gl_pipeline_layer_pre_change_notify;
 }
 
 static void
@@ -751,4 +749,17 @@ cogl_parse_gl_version (const char *version_string,
   *minor_out = minor;
 
   return TRUE;
+}
+
+gboolean
+cogl_check_extension (const char   *name,
+                      char * const *ext)
+{
+  while (*ext)
+    if (!strcmp (name, *ext))
+      return TRUE;
+    else
+      ext++;
+
+  return FALSE;
 }

@@ -39,6 +39,7 @@
 #include "core/workspace-private.h"
 #include "meta/meta-backend.h"
 #include "meta/meta-context.h"
+#include "mtk/mtk.h"
 #include "mtk/mtk-x11.h"
 #include "x11/meta-startup-notification-x11.h"
 #include "x11/meta-x11-display-private.h"
@@ -1203,7 +1204,9 @@ process_selection_clear (MetaX11Display *x11_display,
   if (!x11_display->display_close_idle)
     {
       x11_display->xselectionclear_timestamp = event->xselectionclear.time;
-      x11_display->display_close_idle = g_idle_add_once (close_display_idle_cb, x11_display);
+      x11_display->display_close_idle = mtk_idle_add_once (close_display_idle_cb, x11_display);
+      mtk_source_set_name_by_id (x11_display->display_close_idle,
+                                 "[mutter] close_display_idle_cb [x11]");
     }
 
   return TRUE;
@@ -1919,11 +1922,15 @@ xevent_func (XEvent   *xevent,
 void
 meta_x11_display_init_events (MetaX11Display *x11_display)
 {
+  g_autoptr (GMainContext) main_context = NULL;
+
+  main_context = g_main_context_ref_thread_default ();
+
   x11_display->event_source = meta_x11_event_source_new (x11_display->xdisplay);
   g_source_set_callback (x11_display->event_source,
                          (GSourceFunc) xevent_func,
                          x11_display, NULL);
-  g_source_attach (x11_display->event_source, NULL);
+  g_source_attach (x11_display->event_source, main_context);
 }
 
 void

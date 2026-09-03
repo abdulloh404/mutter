@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include "core/util-private.h"
 #include "meta/meta-window-config.h"
 #include "meta/types.h"
 
@@ -29,14 +30,13 @@ typedef enum
   META_TILE_MAXIMIZED
 } MetaTileMode;
 
-MetaWindowConfig * meta_window_config_initial_new (void);
-
 MetaWindowConfig * meta_window_config_new_from (MetaWindowConfig *other_config);
 
 void meta_window_config_set_initial (MetaWindowConfig *config);
 
 gboolean meta_window_config_is_maximized (MetaWindowConfig *config);
 
+META_EXPORT_TEST
 gboolean meta_window_config_is_any_maximized (MetaWindowConfig *config);
 
 MetaMaximizeFlags meta_window_config_get_maximize_flags (MetaWindowConfig *config);
@@ -48,6 +48,7 @@ gboolean meta_window_config_is_maximized_vertically (MetaWindowConfig *config);
 void meta_window_config_set_maximize_flags (MetaWindowConfig  *config,
                                             MetaMaximizeFlags  flags);
 
+META_EXPORT_TEST
 void meta_window_config_unset_maximize_flags (MetaWindowConfig  *config,
                                               MetaMaximizeFlags  flags);
 
@@ -88,3 +89,6 @@ void meta_window_config_set_saved_rect (MetaWindowConfig *config,
                                         MtkRectangle      saved_rect);
 
 const MtkRectangle * meta_window_config_get_saved_rect (MetaWindowConfig *config);
+
+void meta_window_config_set_from (MetaWindowConfig *config,
+                                  MetaWindowConfig *other);

@@ -124,6 +124,21 @@ struct _CoglRendererClass
 
   gboolean (* is_dma_buf_supported) (CoglRenderer *renderer);
 
+  CoglFramebuffer * (* create_dma_buf_framebuffer) (CoglRenderer     *renderer,
+                                                    CoglContext      *context,
+                                                    uint32_t          width,
+                                                    uint32_t          height,
+                                                    uint32_t          drm_format,
+                                                    CoglPixelFormat   cogl_format,
+                                                    int               n_planes,
+                                                    const int        *fds,
+                                                    const uint32_t   *strides,
+                                                    const uint32_t   *offsets,
+                                                    const uint64_t   *modifiers,
+                                                    GError          **error);
+
+  gboolean (* is_hardware_accelerated) (CoglRenderer *renderer);
+
   void (* update_sync) (CoglRenderer *renderer);
 
   int (* get_sync_fd) (CoglRenderer *renderer);
@@ -153,24 +168,6 @@ G_DECLARE_DERIVABLE_TYPE (CoglRenderer,
  */
 COGL_EXPORT gboolean
 cogl_renderer_connect (CoglRenderer *renderer, GError **error);
-
-/**
- * cogl_renderer_set_driver_id:
- * @renderer: An unconnected #CoglRenderer
- *
- * Requests that Cogl should try to use a specific underlying driver
- * for rendering.
- *
- * If you select an unsupported driver then cogl_renderer_connect()
- * will fail and report an error. Most applications should not
- * explicitly select a driver and should rely on Cogl automatically
- * choosing the driver.
- *
- * This may only be called on an un-connected #CoglRenderer.
- */
-COGL_EXPORT void
-cogl_renderer_set_driver_id (CoglRenderer *renderer,
-                             CoglDriverId  driver);
 
 /**
  * cogl_renderer_get_driver_id:
@@ -241,6 +238,32 @@ cogl_renderer_create_dma_buf (CoglRenderer     *renderer,
  */
 COGL_EXPORT gboolean
 cogl_renderer_is_dma_buf_supported (CoglRenderer *renderer);
+
+/**
+ * cogl_renderer_create_dma_buf_framebuffer: (skip)
+ */
+COGL_EXPORT CoglFramebuffer *
+cogl_renderer_create_dma_buf_framebuffer (CoglRenderer     *renderer,
+                                          CoglContext      *context,
+                                          uint32_t          width,
+                                          uint32_t          height,
+                                          uint32_t          drm_format,
+                                          CoglPixelFormat   cogl_format,
+                                          int               n_planes,
+                                          const int        *fds,
+                                          const uint32_t   *strides,
+                                          const uint32_t   *offsets,
+                                          const uint64_t   *modifiers,
+                                          GError          **error);
+
+/**
+ * cogl_renderer_is_hardware_accelerated:
+ * @renderer: A connected #CoglRenderer
+ *
+ * Returns: %TRUE if the renderer is backed by hardware acceleration
+ */
+COGL_EXPORT gboolean
+cogl_renderer_is_hardware_accelerated (CoglRenderer *renderer);
 
 /**
  * cogl_renderer_bind_api:

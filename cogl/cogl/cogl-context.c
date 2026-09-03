@@ -240,7 +240,9 @@ cogl_context_dispose (GObject *object)
   g_clear_object (&priv->rectangle_byte_indices);
   g_clear_object (&priv->rectangle_short_indices);
 
+  g_clear_object (&priv->stencil_pipeline);
   g_clear_object (&priv->default_pipeline);
+  g_clear_object (&priv->current_pipeline);
 
   g_clear_object (&priv->dummy_layer_dependant);
   g_clear_object (&priv->default_layer_n);
@@ -488,9 +490,7 @@ cogl_context_set_current_pipeline (CoglContext  *context,
   CoglContextPrivate *priv =
     cogl_context_get_instance_private (context);
 
-  if (priv->current_pipeline != NULL)
-    g_object_unref (priv->current_pipeline);
-  priv->current_pipeline = pipeline;
+  g_set_object (&priv->current_pipeline, pipeline);
 }
 
 unsigned long
