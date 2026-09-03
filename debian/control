@@ -170,6 +170,7 @@ Section: introspection
 Architecture: linux-any
 Multi-Arch: same
 Depends: libmutter-51-0 (= ${binary:Version}),
+Breaks: gnome-shell (<< 51~rc~),
 Description: GObject introspection data for Mutter
  Mutter is a Wayland display server and X11 window manager and
  compositor library. It contains functionality related to, among other
