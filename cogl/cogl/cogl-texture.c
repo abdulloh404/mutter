@@ -54,7 +54,7 @@
 #include "cogl/cogl-offscreen-private.h"
 #include "cogl/cogl-framebuffer-private.h"
 #include "cogl/cogl-sub-texture.h"
-#include "cogl/driver/gl/cogl-texture-driver-gl-private.h"
+#include "cogl/cogl-texture-driver.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -181,6 +181,52 @@ cogl_texture_set_property (GObject      *gobject,
     }
 }
 
+void
+cogl_texture_foreach_leaf (CoglTexture             *texture,
+                           CoglLeafTextureCallback  callback,
+                           void                    *user_data)
+{
+  COGL_TEXTURE_GET_CLASS (texture)->foreach_leaf_texture (texture,
+                                                          callback,
+                                                          user_data);
+}
+
+static void
+get_first_leaf_cb (CoglTexture2D *leaf,
+                   void          *user_data)
+{
+  CoglTexture2D **first_leaf = user_data;
+
+  if (!*first_leaf)
+    *first_leaf = leaf;
+}
+
+CoglTexture2D *
+cogl_texture_get_first_leaf (CoglTexture *texture)
+{
+  CoglTexture2D *first_leaf = NULL;
+
+  cogl_texture_foreach_leaf (texture, get_first_leaf_cb, &first_leaf);
+
+  return first_leaf;
+}
+
+static void
+pre_paint_leaf_cb (CoglTexture2D *leaf,
+                   void          *user_data)
+{
+  CoglTexturePrePaintFlags *flags = user_data;
+
+  _cogl_texture_pre_paint (COGL_TEXTURE (leaf), *flags);
+}
+
+static void
+cogl_texture_default_pre_paint (CoglTexture              *tex,
+                                CoglTexturePrePaintFlags  flags)
+{
+  cogl_texture_foreach_leaf (tex, pre_paint_leaf_cb, &flags);
+}
+
 static void
 cogl_texture_class_init (CoglTextureClass *klass)
 {
@@ -188,6 +234,8 @@ cogl_texture_class_init (CoglTextureClass *klass)
 
   gobject_class->dispose = cogl_texture_dispose;
   gobject_class->set_property = cogl_texture_set_property;
+
+  klass->pre_paint = cogl_texture_default_pre_paint;
 
   obj_props[PROP_CONTEXT] =
     g_param_spec_object ("context", NULL, NULL,
@@ -270,10 +318,15 @@ _cogl_texture_needs_premult_conversion (CoglPixelFormat src_format,
 gboolean
 cogl_texture_is_get_data_supported (CoglTexture *texture)
 {
-  if (COGL_TEXTURE_GET_CLASS (texture)->is_get_data_supported)
-    return COGL_TEXTURE_GET_CLASS (texture)->is_get_data_supported (texture);
-  else
-    return TRUE;
+  CoglTexture2D *leaf;
+  if (!cogl_texture_is_allocated (texture))
+    cogl_texture_allocate (texture, NULL);
+
+  leaf = cogl_texture_get_first_leaf (texture);
+  if (!leaf)
+    return FALSE;
+
+  return leaf->is_get_data_supported;
 }
 
 unsigned int
@@ -368,15 +421,28 @@ _cogl_texture_get_level_size (CoglTexture *texture,
     *depth = current_depth;
 }
 
+static void
+count_leaves_cb (CoglTexture2D *leaf,
+                 void          *user_data)
+{
+  int *count = user_data;
+
+  (*count)++;
+}
+
 gboolean
 cogl_texture_is_sliced (CoglTexture *texture)
 {
+  int count = 0;
+
   g_return_val_if_fail (COGL_IS_TEXTURE (texture), FALSE);
 
   if (!cogl_texture_is_allocated (texture))
     cogl_texture_allocate (texture, NULL);
 
-  return COGL_TEXTURE_GET_CLASS (texture)->is_sliced (texture);
+  cogl_texture_foreach_leaf (texture, count_leaves_cb, &count);
+
+  return count > 1;
 }
 
 /* If this returns FALSE, that implies _foreach_sub_texture_in_region
@@ -389,21 +455,6 @@ _cogl_texture_can_hardware_repeat (CoglTexture *texture)
   if (!cogl_texture_is_allocated (texture))
     cogl_texture_allocate (texture, NULL);
   return COGL_TEXTURE_GET_CLASS (texture)->can_hardware_repeat (texture);
-}
-
-gboolean
-cogl_texture_get_gl_texture (CoglTexture *texture,
-			     GLuint *out_gl_handle,
-			     GLenum *out_gl_target)
-{
-  g_return_val_if_fail (COGL_IS_TEXTURE (texture), FALSE);
-
-  if (!cogl_texture_is_allocated (texture))
-    cogl_texture_allocate (texture, NULL);
-
-  return COGL_TEXTURE_GET_CLASS (texture)->get_gl_texture (texture,
-                                                           out_gl_handle,
-                                                           out_gl_target);
 }
 
 void
@@ -799,20 +850,18 @@ texture_get_cb (CoglTexture *subtexture,
 }
 
 int
-cogl_texture_get_data (CoglTexture *texture,
-		       CoglPixelFormat format,
-		       unsigned int rowstride,
-		       uint8_t *data)
+cogl_texture_get_data (CoglTexture     *texture,
+                       CoglPixelFormat  format,
+                       unsigned int     rowstride,
+                       uint8_t         *data)
 {
   CoglContext *ctx;
   CoglDriver *driver;
   CoglTextureDriver *tex_driver;
-  CoglTextureDriverGLClass *tex_driver_gl_klass;
+  CoglTextureDriverClass *tex_driver_klass;
   int bpp;
   int byte_size;
   CoglPixelFormat closest_format;
-  GLenum closest_gl_format;
-  GLenum closest_gl_type;
   CoglBitmap *target_bmp;
   int tex_width;
   int tex_height;
@@ -847,13 +896,11 @@ cogl_texture_get_data (CoglTexture *texture,
   ctx = cogl_texture_get_context (texture);
   driver = cogl_context_get_driver (ctx);
   tex_driver = cogl_texture_get_driver (texture);
-  tex_driver_gl_klass = COGL_TEXTURE_DRIVER_GL_GET_CLASS (tex_driver);
+  tex_driver_klass = COGL_TEXTURE_DRIVER_GET_CLASS (tex_driver);
   closest_format =
-    tex_driver_gl_klass->find_best_gl_get_data_format (COGL_TEXTURE_DRIVER_GL (tex_driver),
-                                                       ctx,
-                                                       format,
-                                                       &closest_gl_format,
-                                                       &closest_gl_type);
+    tex_driver_klass->find_best_get_data_format (tex_driver,
+                                                 ctx,
+                                                 format);
 
   /* We can assume that whatever data GL gives us will have the
      premult status of the original texture */

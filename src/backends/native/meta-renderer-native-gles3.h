@@ -23,13 +23,11 @@
 
 #include <gbm.h>
 
-#include "backends/meta-egl.h"
-#include "backends/meta-gles3.h"
+#include "cogl/cogl.h"
 #include "mtk/mtk.h"
 
-gboolean meta_renderer_native_gles3_blit_shared_bo (MetaEgl          *egl,
-                                                    MetaGles3        *gles3,
-                                                    EGLDisplay        egl_display,
+gboolean meta_renderer_native_gles3_blit_shared_bo (CoglDriver       *driver,
+                                                    CoglRendererEGL  *renderer_egl,
                                                     EGLContext        egl_context,
                                                     EGLImageKHR       dst_egl_image,
                                                     EGLImageKHR       src_egl_image,
@@ -37,5 +35,5 @@ gboolean meta_renderer_native_gles3_blit_shared_bo (MetaEgl          *egl,
                                                     const MtkRegion  *region,
                                                     GError          **error);
 
-void meta_renderer_native_gles3_forget_context (MetaGles3  *gles3,
+void meta_renderer_native_gles3_forget_context (CoglDriver *driver,
                                                 EGLContext  egl_context);

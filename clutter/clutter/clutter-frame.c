@@ -37,6 +37,7 @@ clutter_frame_unref (ClutterFrame *frame)
     {
       if (frame->release)
         frame->release (frame);
+      g_clear_object (&frame->cogl_frame_info);
       g_free (frame);
     }
 }
@@ -90,6 +91,21 @@ clutter_frame_get_frame_deadline (ClutterFrame *frame,
     {
       return FALSE;
     }
+}
+
+CoglFrameInfo *
+clutter_frame_get_cogl_frame_info (ClutterFrame *frame)
+{
+  return frame->cogl_frame_info;
+}
+
+void
+clutter_frame_take_cogl_frame_info (ClutterFrame  *frame,
+                                    CoglFrameInfo *frame_info)
+{
+  g_return_if_fail (!frame->cogl_frame_info);
+
+  frame->cogl_frame_info = frame_info;
 }
 
 ClutterFrameResult

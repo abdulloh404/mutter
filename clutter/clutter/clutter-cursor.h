@@ -38,13 +38,18 @@ struct _ClutterCursorClass
 {
   GObjectClass parent_class;
 
-  CoglTexture * (* get_texture) (ClutterCursor *cursor,
-                                 int           *hot_x,
-                                 int           *hot_y);
+  void (* get_geometry) (ClutterCursor *cursor,
+                         int           *width,
+                         int           *height,
+                         int           *hot_x,
+                         int           *hot_y);
+
+  uint8_t * (* get_data) (ClutterCursor *cursor,
+                          int           *out_stride);
+
+  CoglTexture * (* get_texture) (ClutterCursor *cursor);
 
   void (* invalidate) (ClutterCursor *cursor);
-
-  gboolean (* realize_texture) (ClutterCursor *cursor);
 
   gboolean (* is_animated) (ClutterCursor *cursor);
 
@@ -65,7 +70,7 @@ CLUTTER_EXPORT
 ClutterCursorType clutter_cursor_get_cursor_type (ClutterCursor *cursor);
 
 CLUTTER_EXPORT
-void clutter_cursor_emit_texture_changed (ClutterCursor *cursor);
+void clutter_cursor_emit_image_changed (ClutterCursor *cursor);
 
 CLUTTER_EXPORT
 void clutter_cursor_set_viewport_dst_size (ClutterCursor *cursor,

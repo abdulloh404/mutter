@@ -23,7 +23,7 @@ Forwarded: no
  7 files changed, 63 insertions(+), 4 deletions(-)
 
 diff --git a/src/tests/clutter/conform/gesture.c b/src/tests/clutter/conform/gesture.c
-index b719af9..62fd196 100644
+index 980233b..fd912de 100644
 --- a/src/tests/clutter/conform/gesture.c
 +++ b/src/tests/clutter/conform/gesture.c
 @@ -132,6 +132,12 @@ gesture_state_machine_move_to_waiting (void)
@@ -122,10 +122,10 @@ index f540972..f445409 100644
      is_parallel: false,
    )
 diff --git a/src/tests/meson.build b/src/tests/meson.build
-index dab28df..f65ba42 100644
+index d994984..56b47ce 100644
 --- a/src/tests/meson.build
 +++ b/src/tests/meson.build
-@@ -685,6 +685,7 @@ test_cases += [
+@@ -696,6 +696,7 @@ test_cases += [
      'name': 'input-capture',
      'suite': 'backends/native',
      'sources': [ 'input-capture-tests.c' ],
@@ -133,7 +133,7 @@ index dab28df..f65ba42 100644
    },
    {
      'name': 'thread',
-@@ -1016,6 +1017,7 @@ wayland_test_cases = [
+@@ -1027,6 +1028,7 @@ wayland_test_cases = [
    {
      'name': 'wayland-subsurface',
      'suite': 'wayland',
@@ -141,7 +141,7 @@ index dab28df..f65ba42 100644
      'sources': [
        'wayland-subsurface-tests.c',
        wayland_test_utils,
-@@ -1296,8 +1298,18 @@ foreach test_case: test_cases
+@@ -1309,8 +1311,18 @@ foreach test_case: test_cases
    args = test_case.get('args', [])
    test_case_env = test_case.get('env', test_env)
  
@@ -161,7 +161,7 @@ index dab28df..f65ba42 100644
      args: args,
      env: test_case_env,
      depends: test_depends,
-@@ -1400,7 +1412,7 @@ stacking_tests = [
+@@ -1415,7 +1427,7 @@ stacking_tests = [
  
  foreach stacking_test: stacking_tests
    test(stacking_test, test_runner,

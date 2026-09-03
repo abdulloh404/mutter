@@ -40,7 +40,6 @@
 #include "cogl/cogl-context-private.h"
 #include "cogl/cogl-texture-driver.h"
 #include "cogl/cogl-texture-2d.h"
-#include "cogl/driver/gl/cogl-texture-gl-private.h"
 
 #include <string.h>
 #include <math.h>
@@ -162,15 +161,13 @@ _cogl_sub_texture_foreach_sub_texture_in_region (
 }
 
 static void
-_cogl_sub_texture_gl_flush_legacy_texobj_wrap_modes (CoglTexture *tex,
-                                                     GLenum wrap_mode_s,
-                                                     GLenum wrap_mode_t)
+cogl_sub_texture_foreach_leaf (CoglTexture             *tex,
+                               CoglLeafTextureCallback  callback,
+                               void                    *user_data)
 {
   CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
 
-  _cogl_texture_gl_flush_legacy_texobj_wrap_modes (sub_tex->full_texture,
-                                                   wrap_mode_s,
-                                                   wrap_mode_t);
+  cogl_texture_foreach_leaf (sub_tex->full_texture, callback, user_data);
 }
 
 static gboolean
@@ -189,14 +186,6 @@ _cogl_sub_texture_allocate (CoglTexture *tex,
 }
 
 static gboolean
-_cogl_sub_texture_is_sliced (CoglTexture *tex)
-{
-  CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
-
-  return cogl_texture_is_sliced (sub_tex->full_texture);
-}
-
-static gboolean
 _cogl_sub_texture_can_hardware_repeat (CoglTexture *tex)
 {
   CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
@@ -211,9 +200,9 @@ _cogl_sub_texture_can_hardware_repeat (CoglTexture *tex)
 }
 
 static void
-_cogl_sub_texture_transform_coords_to_gl (CoglTexture *tex,
-                                          float *s,
-                                          float *t)
+_cogl_sub_texture_transform_coords (CoglTexture *tex,
+                                    float       *s,
+                                    float       *t)
 {
   CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
   CoglTextureClass *klass = COGL_TEXTURE_GET_CLASS (sub_tex->full_texture);
@@ -225,12 +214,12 @@ _cogl_sub_texture_transform_coords_to_gl (CoglTexture *tex,
   *t = ((*t * cogl_texture_get_height (tex) + sub_tex->sub_y) /
         cogl_texture_get_height (sub_tex->full_texture));
 
-  klass->transform_coords_to_gl (sub_tex->full_texture, s, t);
+  klass->transform_coords (sub_tex->full_texture, s, t);
 }
 
 static CoglTransformResult
-_cogl_sub_texture_transform_quad_coords_to_gl (CoglTexture *tex,
-                                               float *coords)
+_cogl_sub_texture_transform_quad_coords (CoglTexture *tex,
+                                         float       *coords)
 {
   CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
   CoglTextureClass *klass = COGL_TEXTURE_GET_CLASS (sub_tex->full_texture);
@@ -244,44 +233,7 @@ _cogl_sub_texture_transform_quad_coords_to_gl (CoglTexture *tex,
 
   _cogl_sub_texture_map_quad (sub_tex, coords);
 
-  return klass->transform_quad_coords_to_gl (sub_tex->full_texture, coords);
-}
-
-static gboolean
-_cogl_sub_texture_get_gl_texture (CoglTexture *tex,
-                                  GLuint *out_gl_handle,
-                                  GLenum *out_gl_target)
-{
-  CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
-
-  return cogl_texture_get_gl_texture (sub_tex->full_texture,
-                                      out_gl_handle,
-                                      out_gl_target);
-}
-
-static void
-_cogl_sub_texture_gl_flush_legacy_texobj_filters (CoglTexture *tex,
-                                                  GLenum min_filter,
-                                                  GLenum mag_filter)
-{
-  CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
-
-  _cogl_texture_gl_flush_legacy_texobj_filters (sub_tex->full_texture,
-                                                min_filter, mag_filter);
-}
-
-static void
-_cogl_sub_texture_pre_paint (CoglTexture *tex,
-                             CoglTexturePrePaintFlags flags)
-{
-  CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
-
-  _cogl_texture_pre_paint (sub_tex->full_texture, flags);
-}
-
-static void
-_cogl_sub_texture_ensure_non_quad_rendering (CoglTexture *tex)
-{
+  return klass->transform_quad_coords (sub_tex->full_texture, coords);
 }
 
 static gboolean
@@ -321,28 +273,12 @@ _cogl_sub_texture_set_region (CoglTexture *tex,
                                                error);
 }
 
-static gboolean
-_cogl_sub_texture_is_get_data_supported (CoglTexture *tex)
-{
-  CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
-
-  return cogl_texture_is_get_data_supported (sub_tex->full_texture);
-}
-
 static CoglPixelFormat
 _cogl_sub_texture_get_format (CoglTexture *tex)
 {
   CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
 
   return cogl_texture_get_format (sub_tex->full_texture);
-}
-
-static GLenum
-_cogl_sub_texture_get_gl_format (CoglTexture *tex)
-{
-  CoglSubTexture *sub_tex = COGL_SUB_TEXTURE (tex);
-
-  return _cogl_texture_gl_get_format (sub_tex->full_texture);
 }
 
 static void
@@ -355,19 +291,12 @@ cogl_sub_texture_class_init (CoglSubTextureClass *klass)
 
   texture_class->allocate = _cogl_sub_texture_allocate;
   texture_class->set_region = _cogl_sub_texture_set_region;
-  texture_class->is_get_data_supported = _cogl_sub_texture_is_get_data_supported;
   texture_class->foreach_sub_texture_in_region = _cogl_sub_texture_foreach_sub_texture_in_region;
-  texture_class->is_sliced = _cogl_sub_texture_is_sliced;
   texture_class->can_hardware_repeat = _cogl_sub_texture_can_hardware_repeat;
-  texture_class->transform_coords_to_gl = _cogl_sub_texture_transform_coords_to_gl;
-  texture_class->transform_quad_coords_to_gl = _cogl_sub_texture_transform_quad_coords_to_gl;
-  texture_class->get_gl_texture = _cogl_sub_texture_get_gl_texture;
-  texture_class->gl_flush_legacy_texobj_filters = _cogl_sub_texture_gl_flush_legacy_texobj_filters;
-  texture_class->pre_paint = _cogl_sub_texture_pre_paint;
-  texture_class->ensure_non_quad_rendering = _cogl_sub_texture_ensure_non_quad_rendering;
-  texture_class->gl_flush_legacy_texobj_wrap_modes = _cogl_sub_texture_gl_flush_legacy_texobj_wrap_modes;
+  texture_class->transform_coords = _cogl_sub_texture_transform_coords;
+  texture_class->transform_quad_coords = _cogl_sub_texture_transform_quad_coords;
   texture_class->get_format = _cogl_sub_texture_get_format;
-  texture_class->get_gl_format = _cogl_sub_texture_get_gl_format;
+  texture_class->foreach_leaf_texture = cogl_sub_texture_foreach_leaf;
 }
 
 static void

@@ -123,6 +123,9 @@ wayland_test_clients = [
     'name': 'xdg-foreign',
   },
   {
+    'name': 'xdg-foreign-parent-of-destroyed',
+  },
+  {
     'name': 'xdg-session-management',
   },
   {
@@ -182,6 +185,9 @@ wayland_test_clients = [
   },
   {
     'name': 'touch-dnd-same-surface',
+  },
+  {
+    'name': 'resize-state',
   },
 ]
 

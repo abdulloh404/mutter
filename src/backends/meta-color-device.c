@@ -29,6 +29,7 @@
 #include "backends/meta-color-manager-private.h"
 #include "backends/meta-color-profile.h"
 #include "backends/meta-color-store.h"
+#include "backends/meta-crtc.h"
 #include "backends/meta-monitor-private.h"
 #include "core/meta-debug-control-private.h"
 
@@ -82,6 +83,7 @@ struct _MetaColorDevice
 
   PendingState pending_state;
   gboolean is_ready;
+  gboolean has_white_point;
 
   float reference_luminance_factor;
 
@@ -750,7 +752,7 @@ update_color_state (MetaColorDevice *color_device)
   MetaDebugControl *debug_control = meta_context_get_debug_control (context);
   ClutterContext *clutter_context = meta_backend_get_clutter_context (backend);
   g_autoptr (ClutterColorState) color_state = NULL;
-  ClutterColorimetry colorimetry;
+  g_auto (ClutterColorimetry) colorimetry = { 0 };
   ClutterEOTF eotf;
   ClutterLuminance luminance;
   UpdateResult result = 0;
@@ -1183,18 +1185,20 @@ create_icc_profile_from_edid (MetaColorDevice     *color_device,
 }
 
 static void
-create_device_profile_from_edid (MetaColorDevice *color_device,
-                                 GTask           *task)
+create_device_icc_profile (MetaColorDevice *color_device,
+                           GTask           *task)
 {
   const MetaEdidInfo *edid_info =
     meta_monitor_get_edid_info (color_device->monitor);
+  const char *edid_checksum_md5 =
+    meta_monitor_get_edid_checksum_md5 (color_device->monitor);
   GenerateProfileData *data = g_task_get_task_data (task);
   g_autoptr (CdIcc) cd_icc = NULL;
   g_autoptr (GBytes) bytes = NULL;
   g_autofree char *file_md5_checksum = NULL;
   g_autoptr (GError) error = NULL;
 
-  if (edid_info)
+  if (edid_info && edid_checksum_md5)
     {
       meta_topic (META_DEBUG_COLOR,
                   "Generating ICC profile for '%s' from EDID",
@@ -1215,7 +1219,17 @@ create_device_profile_from_edid (MetaColorDevice *color_device,
       if (!cd_icc_create_default_full (cd_icc,
                                        CD_ICC_LOAD_FLAGS_PRIMARIES,
                                        &error))
-        g_clear_object (&cd_icc);
+        {
+          g_clear_object (&cd_icc);
+        }
+      else
+        {
+          cd_icc_add_metadata (cd_icc, CD_PROFILE_PROPERTY_FILENAME,
+                               data->file_path);
+          cd_icc_add_metadata (cd_icc,
+                               CD_PROFILE_METADATA_MAPPING_DEVICE_ID,
+                               color_device->cd_device_id);
+        }
     }
 
   if (!cd_icc)
@@ -1364,7 +1378,7 @@ on_efi_panel_color_info_loaded (GObject      *source_object,
     }
 
 out:
-  create_device_profile_from_edid (color_device, g_steal_pointer (&task));
+  create_device_icc_profile (color_device, g_steal_pointer (&task));
 }
 
 void
@@ -1424,7 +1438,7 @@ meta_color_device_generate_profile (MetaColorDevice     *color_device,
     }
   else
     {
-      create_device_profile_from_edid (color_device, task);
+      create_device_icc_profile (color_device, task);
     }
 }
 
@@ -1476,28 +1490,43 @@ update_white_point (MetaColorDevice *color_device)
   MetaColorProfile *color_profile;
   size_t lut_size;
   unsigned int temperature;
+  gboolean is_identity;
+  gboolean applied = FALSE;
 
   if (!meta_color_device_is_ready (color_device))
     return 0;
 
+  /* Night Light needs the temperature, not a profile: both the uncalibrated
+   * gamma ramp and the CTM fallback work without one. Devices that have no
+   * colord profile assigned must still get the temperature applied. */
   color_profile = meta_color_device_get_assigned_profile (color_device);
-  if (!color_profile)
-    return 0;
 
   if (color_device->is_calibrating)
     temperature = meta_color_manager_get_default_temperature (color_manager);
   else
     temperature = meta_color_manager_get_temperature (color_manager);
 
+  /* Without a profile the ramp comes from the temperature alone, and at the
+   * default temperature it is a bit-exact identity. Programming that would
+   * queue a KMS update that cannot change the output, so skip it unless a
+   * non-identity white point is programmed and has to be cleared. */
+  is_identity = !color_profile &&
+    temperature == meta_color_manager_get_default_temperature (color_manager);
+  if (is_identity && !color_device->has_white_point)
+    return 0;
+
+  color_device->has_white_point = !is_identity;
+
   meta_topic (META_DEBUG_COLOR,
               "Updating white point of device '%s' (%s) "
               "using color profile '%s' and temperature %uK",
               meta_color_device_get_id (color_device),
               meta_monitor_get_connector (monitor),
-              meta_color_profile_get_id (color_profile),
+              color_profile ? meta_color_profile_get_id (color_profile)
+                            : "(none)",
               temperature);
 
-  if (meta_monitor_is_builtin (monitor))
+  if (color_profile && meta_monitor_is_builtin (monitor))
     {
       const char *brightness_profile;
 
@@ -1518,14 +1547,41 @@ update_white_point (MetaColorDevice *color_device)
     {
       g_autoptr (MetaGammaLut) lut = NULL;
 
+      /* Prefer GAMMA_LUT whenever the hardware exposes it, even without a
+       * profile (uncalibrated blackbody ramp), and never fall back to CTM. */
       lut = meta_color_profile_generate_gamma_lut (color_profile,
                                                    temperature,
                                                    lut_size);
 
       meta_monitor_set_gamma_lut (monitor, lut);
+      applied = TRUE;
+    }
+  else if (meta_monitor_is_ctm_supported (monitor))
+    {
+      float red_scale, green_scale, blue_scale;
+      g_autoptr (MetaCtm) ctm = NULL;
+
+      /* Only reached when GAMMA_LUT is unavailable: a diagonal matrix built
+       * from the same blackbody RGB scales the uncalibrated gamma path uses.
+       * No ICC profile is needed, the scales come only from the temperature. */
+      meta_color_get_temperature_rgb_scales (temperature,
+                                             &red_scale,
+                                             &green_scale,
+                                             &blue_scale);
+
+      meta_topic (META_DEBUG_COLOR,
+                  "Falling back to CTM on '%s' (no GAMMA_LUT); scales "
+                  "(%.3f, %.3f, %.3f) for %uK",
+                  meta_color_device_get_id (color_device),
+                  red_scale, green_scale, blue_scale,
+                  temperature);
+
+      ctm = meta_ctm_new_from_rgb_scales (red_scale, green_scale, blue_scale);
+      meta_monitor_set_ctm (monitor, ctm);
+      applied = TRUE;
     }
 
-  return UPDATE_RESULT_CALIBRATION;
+  return applied ? UPDATE_RESULT_CALIBRATION : 0;
 }
 
 static void

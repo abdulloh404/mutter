@@ -24,7 +24,6 @@ Build-Depends: debhelper-compat (= 14),
                gir1.2-pangocairo-1.0-dev,
                gir1.2-xfixes-4.0-dev,
                gir1.2-xlib-2.0-dev,
-               libglycin-2-dev (>= 2.0~beta.2),
                gnome-control-center-data,
                gnome-settings-daemon-common <!nocheck>,
                gnome-settings-daemon-dev,
@@ -51,7 +50,7 @@ Build-Depends: debhelper-compat (= 14),
                libgtk-4-dev (>= 4.22.0),
                libgudev-1.0-dev (>= 238),
                libice-dev,
-               libinput-dev (>= 1.30.0),
+               libinput-dev (>= 1.31.0),
                libjson-glib-dev,
                liblcms2-dev,
                libpam0g-dev,
@@ -171,8 +170,6 @@ Section: introspection
 Architecture: linux-any
 Multi-Arch: same
 Depends: libmutter-51-0 (= ${binary:Version}),
-         ${gir:Depends},
-Provides: ${gir:Provides}
 Description: GObject introspection data for Mutter
  Mutter is a Wayland display server and X11 window manager and
  compositor library. It contains functionality related to, among other
@@ -229,10 +226,9 @@ Depends: gir1.2-mutter-51 (= ${binary:Version}),
          libgbm-dev (>= 21.3),
          libgles-dev,
          libglib2.0-dev (>= 2.76),
-         libglycin-2-dev (>= 2.0~beta.2),
          libgnome-desktop-4-dev,
          libgraphene-1.0-dev,
-         libinput-dev (>= 1.30.0),
+         libinput-dev (>= 1.31.0),
          libjson-glib-dev,
          liblcms2-dev,
          libmutter-51-0 (= ${binary:Version}),
@@ -255,8 +251,6 @@ Depends: gir1.2-mutter-51 (= ${binary:Version}),
          libxinerama-dev,
          libxkbcommon-dev,
          libxrandr-dev,
-         ${gir:Depends},
-Provides: ${gir:Provides}
 Description: Development files for the Mutter window manager
  Mutter is a Wayland display server and X11 window manager and
  compositor library. It contains functionality related to, among other

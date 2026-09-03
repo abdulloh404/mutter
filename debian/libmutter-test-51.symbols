@@ -23,7 +23,9 @@ libmutter-test-51.so libmutter-test-51 #MINVER#
  meta_create_test_monitor@Base 42~beta
  meta_create_test_mouse@Base 49~alpha.1
  meta_crtc_test_disable_gamma_lut@Base 43~rc
+ meta_crtc_test_enable_ctm@Base 51~rc
  meta_crtc_test_get_type@Base 41.0
+ meta_crtc_test_peek_ctm@Base 51~rc
  meta_fake_hotplug@Base 50.2
  meta_find_window_from_title@Base 42~beta
  meta_flush_input@Base 44~beta

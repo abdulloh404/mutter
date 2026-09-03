@@ -867,7 +867,46 @@ meta_monitor_get_gamma_lut_size (MetaMonitor *monitor)
 
   output = meta_monitor_get_main_output (monitor);
   crtc = meta_output_get_assigned_crtc (output);
+  if (!crtc)
+    return 0;
+
   return meta_crtc_get_gamma_lut_size (crtc);
+}
+
+/**
+ * meta_monitor_supports_gamma_lut:
+ * @monitor: The MetaMonitor instance to check.
+ *
+ * Check whether the monitor supports gamma LUT adjustment.
+ *
+ * Unlike meta_monitor_get_gamma_lut_size(), this is not tied to the
+ * currently assigned CRTC: for a monitor without one (e.g. a disabled
+ * monitor), the CRTCs that could drive its main output are checked
+ * instead.
+ *
+ * Returns: %TRUE if the monitor supports gamma LUT adjustment.
+ */
+gboolean
+meta_monitor_supports_gamma_lut (MetaMonitor *monitor)
+{
+  MetaOutput *output;
+  MetaCrtc *crtc;
+  const MetaOutputInfo *output_info;
+  unsigned int i;
+
+  output = meta_monitor_get_main_output (monitor);
+  crtc = meta_output_get_assigned_crtc (output);
+  if (crtc)
+    return meta_crtc_get_gamma_lut_size (crtc) > 0;
+
+  output_info = meta_output_get_info (output);
+  for (i = 0; i < output_info->n_possible_crtcs; i++)
+    {
+      if (meta_crtc_get_gamma_lut_size (output_info->possible_crtcs[i]) > 0)
+        return TRUE;
+    }
+
+  return FALSE;
 }
 
 static gboolean
@@ -904,6 +943,60 @@ meta_monitor_set_gamma_lut (MetaMonitor        *monitor,
                                   current_mode,
                                   set_gamma_lut,
                                   (gpointer) lut,
+                                  NULL);
+}
+
+gboolean
+meta_monitor_is_ctm_supported (MetaMonitor *monitor)
+{
+  MetaOutput *output;
+  MetaCrtc *crtc;
+
+  output = meta_monitor_get_main_output (monitor);
+  crtc = meta_output_get_assigned_crtc (output);
+  if (!crtc)
+    return FALSE;
+
+  return meta_crtc_is_ctm_supported (crtc);
+}
+
+static gboolean
+set_ctm (MetaMonitor          *monitor,
+         MetaMonitorMode      *mode,
+         MetaMonitorCrtcMode  *monitor_crtc_mode,
+         gpointer              user_data,
+         GError              **error)
+{
+  const MetaCtm *ctm = user_data;
+  MetaCrtc *crtc;
+
+  crtc = meta_output_get_assigned_crtc (monitor_crtc_mode->output);
+
+  if (meta_crtc_is_ctm_supported (crtc))
+    meta_crtc_set_ctm (crtc, ctm);
+
+  return TRUE;
+}
+
+/**
+ * meta_monitor_set_ctm:
+ *
+ * Set a color transformation matrix on the monitor's CRTCs that support CTM.
+ * Used as a Night Light fallback when GAMMA_LUT is unavailable.
+ */
+void
+meta_monitor_set_ctm (MetaMonitor   *monitor,
+                      const MetaCtm *ctm)
+{
+  MetaMonitorMode *current_mode;
+
+  current_mode = meta_monitor_get_current_mode (monitor);
+  g_return_if_fail (current_mode);
+
+  meta_monitor_mode_foreach_crtc (monitor,
+                                  current_mode,
+                                  set_ctm,
+                                  (gpointer) ctm,
                                   NULL);
 }
 

@@ -26,6 +26,7 @@
 #include <gio/gio.h>
 
 #include "backends/meta-color-manager-private.h"
+#include "mtk/mtk.h"
 
 enum
 {
@@ -115,13 +116,13 @@ meta_color_profile_finalize (GObject *object)
 
   g_cancellable_cancel (color_profile->cancellable);
   g_clear_object (&color_profile->cancellable);
-  g_clear_handle_id (&color_profile->notify_ready_id, g_source_remove);
+  g_clear_handle_id (&color_profile->notify_ready_id, mtk_source_remove);
 
   if (color_profile->is_owner)
     {
-      CdProfile *cd_profile;
+      g_autoptr (CdProfile) cd_profile = NULL;
 
-      cd_profile = color_profile->cd_profile;
+      cd_profile = g_steal_pointer (&color_profile->cd_profile);
       if (!cd_profile && !color_profile->is_ready)
         {
           g_autoptr (GError) error = NULL;
@@ -339,8 +340,10 @@ meta_color_profile_new_from_cd_profile (MetaColorManager     *color_manager,
   color_profile->cd_profile_id = g_strdup_printf ("icc-%s", checksum);
   color_profile->cd_profile = g_object_ref (cd_profile);
 
-  color_profile->notify_ready_id = g_idle_add_once (notify_ready_idle,
-                                                    color_profile);
+  color_profile->notify_ready_id = mtk_idle_add_once (notify_ready_idle,
+                                                      color_profile);
+  mtk_source_set_name_by_id (color_profile->notify_ready_id,
+                             "[mutter] notify_ready_idle [color profile]");
 
   return color_profile;
 }
@@ -486,16 +489,32 @@ meta_color_profile_generate_gamma_lut (MetaColorProfile *color_profile,
 {
   g_assert (lut_size > 0);
 
-  if (color_profile->calibration->has_vcgt)
+  if (color_profile && color_profile->calibration->has_vcgt)
     {
       return generate_gamma_lut_from_vcgt (color_profile,
                                            color_profile->calibration->vcgt,
                                            temperature, lut_size);
     }
-  else
-    {
-      return generate_gamma_lut (color_profile, temperature, lut_size);
-    }
+
+  /* Uncalibrated temperature ramp; @color_profile may be NULL. */
+  return generate_gamma_lut (color_profile, temperature, lut_size);
+}
+
+void
+meta_color_get_temperature_rgb_scales (unsigned int  temperature,
+                                       float        *out_red,
+                                       float        *out_green,
+                                       float        *out_blue)
+{
+  CdColorRGB blackbody_color;
+
+  g_return_if_fail (out_red && out_green && out_blue);
+
+  set_blackbody_color_for_temperature (&blackbody_color, temperature);
+
+  *out_red = (float) blackbody_color.R;
+  *out_green = (float) blackbody_color.G;
+  *out_blue = (float) blackbody_color.B;
 }
 
 const MetaColorCalibration *

@@ -1,3 +1,25 @@
+mutter (51~rc-0ubuntu1) UNRELEASED; urgency=medium
+
+  [ Jeremy Bícha ]
+  * Clean up after debhelper compat 14 and lintian 2.139.0
+
+  [ Simon McVittie ]
+  * Merge packaging from unstable
+
+  [ Daniel van Vugt ]
+  * New upstream release 51.rc
+  * debian/control:
+    - Drop dependency on Glycin per release 51.rc
+    - Bump libinput requirement to 1.31 per release 51.beta
+  * Refresh patches:
+    - workarounds/Mark-several-additional-tests-as-flaky.patch
+    - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
+  * Update symbols for 51.rc:
+    - debian/libmutter-51-0.symbols
+    - debian/libmutter-test-51.symbols
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Thu, 03 Sep 2026 15:58:54 +0800
+
 mutter (51~beta-1ubuntu2) stonking; urgency=medium
 
   * Drop ubuntu/clutter-frame-clock-Separate-high-latency-and-low-latency.patch

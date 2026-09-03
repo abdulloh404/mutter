@@ -39,7 +39,6 @@
  * - Interacting with logind (using the appropriate D-Bus interface)
  * - Querying UPower (over D-Bus) to know when the lid is closed
  * - Setup Remote Desktop / Screencasting (#MetaRemoteDesktop)
- * - Setup the #MetaEgl object
  *
  * Note that the #MetaBackend is not a subclass of [class@Clutter.Backend].
  * It is responsible for creating the correct one, based on the backend that is
@@ -78,6 +77,7 @@
 #include "meta/meta-context.h"
 #include "meta/meta-enum-types.h"
 #include "meta/util.h"
+#include "mtk/mtk.h"
 #include "wayland/meta-wayland.h"
 
 #ifdef HAVE_REMOTE_DESKTOP
@@ -148,9 +148,6 @@ struct _MetaBackendPrivate
   MetaColorManager *color_manager;
   MetaLauncher *launcher;
   MetaUdev *udev;
-#ifdef HAVE_EGL
-  MetaEgl *egl;
-#endif
   MetaSettings *settings;
   MetaDbusSessionWatcher *dbus_session_watcher;
   MetaRemoteAccessController *remote_access_controller;
@@ -242,7 +239,7 @@ meta_backend_dispose (GObject *object)
   g_clear_object (&priv->renderdoc);
   g_clear_object (&priv->cursor_theme);
 
-  g_clear_handle_id (&priv->device_update_idle_id, g_source_remove);
+  g_clear_handle_id (&priv->device_update_idle_id, mtk_source_remove);
 
   g_clear_pointer (&priv->default_seat, clutter_seat_destroy);
   g_clear_pointer (&priv->stage, clutter_actor_destroy);
@@ -281,9 +278,6 @@ meta_backend_finalize (GObject *object)
   g_clear_object (&priv->upower_proxy);
 
   g_clear_object (&priv->settings);
- #ifdef HAVE_EGL
-  g_clear_object (&priv->egl);
- #endif
 #ifdef HAVE_LIBWACOM
   g_clear_pointer (&priv->wacom_db, libwacom_database_destroy);
 #endif
@@ -392,9 +386,9 @@ meta_backend_update_last_device (MetaBackend        *backend,
   if (priv->device_update_idle_id == 0)
     {
       priv->device_update_idle_id =
-        g_idle_add_once ((GSourceOnceFunc) update_last_device, backend);
-      g_source_set_name_by_id (priv->device_update_idle_id,
-                               "[mutter] update_last_device");
+        mtk_idle_add_once ((GSourceOnceFunc) update_last_device, backend);
+      mtk_source_set_name_by_id (priv->device_update_idle_id,
+                                 "[mutter] update_last_device");
     }
 }
 
@@ -492,7 +486,7 @@ on_device_removed (ClutterSeat        *seat,
   if (priv->current_device == device)
     {
       g_clear_object (&priv->current_device);
-      g_clear_handle_id (&priv->device_update_idle_id, g_source_remove);
+      g_clear_handle_id (&priv->device_update_idle_id, mtk_source_remove);
 
       set_cursor_visible (backend,
                           determine_hotplug_pointer_visibility (seat));
@@ -1198,6 +1192,7 @@ init_clutter (MetaBackend  *backend,
 {
   MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
   MetaBackendSource *backend_source;
+  g_autoptr (GMainContext) main_context = NULL;
   GSource *source;
 
   priv->clutter_context = clutter_create_context (meta_clutter_backend_constructor,
@@ -1210,11 +1205,13 @@ init_clutter (MetaBackend  *backend,
   if (!priv->default_seat)
     return FALSE;
 
+  main_context = g_main_context_ref_thread_default ();
+
   source = g_source_new (&clutter_source_funcs, sizeof (MetaBackendSource));
   g_source_set_name (source, "[mutter] Backend");
   backend_source = (MetaBackendSource *) source;
   backend_source->backend = backend;
-  g_source_attach (source, NULL);
+  g_source_attach (source, main_context);
   g_source_unref (source);
 
   return TRUE;
@@ -1319,10 +1316,6 @@ meta_backend_initable_init (GInitable     *initable,
       g_warning ("Could not create database of Wacom devices, "
                  "expect tablets to misbehave");
     }
-#endif
-
-#ifdef HAVE_EGL
-  priv->egl = g_object_new (META_TYPE_EGL, NULL);
 #endif
 
   if (META_BACKEND_GET_CLASS (backend)->init_basic &&
@@ -1569,16 +1562,6 @@ meta_backend_get_renderer (MetaBackend *backend)
 
   return priv->renderer;
 }
-
-#ifdef HAVE_EGL
-MetaEgl *
-meta_backend_get_egl (MetaBackend *backend)
-{
-  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
-
-  return priv->egl;
-}
-#endif /* HAVE_EGL */
 
 /**
  * meta_backend_get_settings: (skip)

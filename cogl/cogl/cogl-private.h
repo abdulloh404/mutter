@@ -38,7 +38,5 @@ G_BEGIN_DECLS
 
 #define I_(str)  (g_intern_static_string ((str)))
 
-gboolean
-_cogl_check_extension (const char *name, char * const *ext);
 
 G_END_DECLS

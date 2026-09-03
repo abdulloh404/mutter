@@ -86,8 +86,8 @@ meta_cursor_tracker_notify_cursor_changed (MetaCursorTracker *tracker)
 }
 
 static void
-cursor_texture_updated (ClutterCursor     *cursor,
-                        MetaCursorTracker *tracker)
+cursor_image_changed (ClutterCursor     *cursor,
+                      MetaCursorTracker *tracker)
 {
   meta_cursor_tracker_notify_cursor_changed (tracker);
 }
@@ -105,7 +105,7 @@ update_current_cursor (MetaCursorTracker *tracker,
   if (priv->current_cursor)
     {
       g_signal_handlers_disconnect_by_func (priv->current_cursor,
-                                            cursor_texture_updated,
+                                            cursor_image_changed,
                                             tracker);
     }
 
@@ -114,8 +114,8 @@ update_current_cursor (MetaCursorTracker *tracker,
   if (cursor)
     {
       clutter_cursor_invalidate (cursor);
-      g_signal_connect (cursor, "texture-changed",
-                        G_CALLBACK (cursor_texture_updated), tracker);
+      g_signal_connect (cursor, "image-changed",
+                        G_CALLBACK (cursor_image_changed), tracker);
     }
 
   meta_cursor_tracker_notify_cursor_changed (tracker);
@@ -330,8 +330,7 @@ meta_cursor_tracker_get_sprite (MetaCursorTracker *tracker)
   if (!cursor)
     return NULL;
 
-  clutter_cursor_realize_texture (cursor);
-  return clutter_cursor_get_texture (cursor, NULL, NULL);
+  return clutter_cursor_get_texture (cursor);
 }
 
 /**
@@ -352,7 +351,7 @@ meta_cursor_tracker_get_scale (MetaCursorTracker *tracker)
   if (!cursor)
     return 1.0;
 
-  return clutter_cursor_get_texture_scale (cursor);
+  return clutter_cursor_get_scale (cursor);
 }
 
 /**
@@ -376,8 +375,9 @@ meta_cursor_tracker_get_hot (MetaCursorTracker *tracker,
 
   if (cursor)
     {
-      G_GNUC_UNUSED CoglTexture *texture = NULL;
-      clutter_cursor_get_texture (cursor, x, y);
+      clutter_cursor_get_geometry (cursor,
+                                   NULL, NULL,
+                                   x, y);
     }
   else
     {

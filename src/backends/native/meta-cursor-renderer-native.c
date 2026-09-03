@@ -31,7 +31,6 @@
 #include <errno.h>
 
 #include "backends/meta-backend-private.h"
-#include "backends/meta-cursor-xcursor.h"
 #include "backends/meta-logical-monitor-private.h"
 #include "backends/meta-monitor-private.h"
 #include "backends/meta-monitor-manager-private.h"
@@ -49,6 +48,7 @@
 #include "backends/native/meta-kms-update.h"
 #include "backends/native/meta-kms.h"
 #include "backends/native/meta-renderer-native.h"
+#include "backends/native/meta-renderer-native-private.h"
 #include "backends/native/meta-seat-native.h"
 #include "clutter/clutter-color-pipeline-shader.h"
 #include "clutter/clutter-color-transform-private.h"
@@ -59,6 +59,7 @@
 #include "meta/boxes.h"
 #include "meta/meta-backend.h"
 #include "meta/util.h"
+#include "mtk/mtk.h"
 #include "wayland/meta-cursor-wayland.h"
 #include "wayland/meta-wayland-buffer.h"
 
@@ -90,6 +91,8 @@ struct _MetaCursorRendererNativePrivate
   gboolean input_disconnected;
   GMutex input_mutex;
   GCond input_cond;
+
+  GHashTable *deferred_hw_cursor_init;
 };
 typedef struct _MetaCursorRendererNativePrivate MetaCursorRendererNativePrivate;
 
@@ -114,6 +117,10 @@ static GQuark quark_cursor_renderer_native_gpu_data = 0;
 static GQuark quark_cursor_stage_view = 0;
 
 G_DEFINE_TYPE_WITH_PRIVATE (MetaCursorRendererNative, meta_cursor_renderer_native, META_TYPE_CURSOR_RENDERER);
+
+static void
+init_hw_cursor_support_for_gpu (MetaCursorRendererNative *native,
+                                MetaGpuKms               *gpu_kms);
 
 static gboolean
 realize_cursor_sprite_for_crtc (MetaCursorRenderer *renderer,
@@ -200,7 +207,8 @@ meta_cursor_renderer_native_finalize (GObject *object)
   g_clear_signal_handler (&priv->texture_changed_handler_id,
                           priv->current_cursor);
   g_clear_object (&priv->current_cursor);
-  g_clear_handle_id (&priv->animation_timeout_id, g_source_remove);
+  g_clear_handle_id (&priv->animation_timeout_id, mtk_source_remove);
+  g_clear_pointer (&priv->deferred_hw_cursor_init, g_hash_table_destroy);
 
   G_OBJECT_CLASS (meta_cursor_renderer_native_parent_class)->finalize (object);
 }
@@ -269,7 +277,7 @@ maybe_schedule_cursor_sprite_animation_frame (MetaCursorRendererNative *native,
   if (!cursor_changed && priv->animation_timeout_id)
     return;
 
-  g_clear_handle_id (&priv->animation_timeout_id, g_source_remove);
+  g_clear_handle_id (&priv->animation_timeout_id, mtk_source_remove);
 
   if (cursor && clutter_cursor_is_animated (cursor))
     {
@@ -279,17 +287,17 @@ maybe_schedule_cursor_sprite_animation_frame (MetaCursorRendererNative *native,
         return;
 
       priv->animation_timeout_id =
-        g_timeout_add_once (delay,
-                            (GSourceOnceFunc) meta_cursor_renderer_native_update_animation,
-                            native);
-      g_source_set_name_by_id (priv->animation_timeout_id,
-                               "[mutter] meta_cursor_renderer_native_update_animation");
+        mtk_timeout_add_once (delay,
+                              (GSourceOnceFunc) meta_cursor_renderer_native_update_animation,
+                              native);
+      mtk_source_set_name_by_id (priv->animation_timeout_id,
+                                 "[mutter] meta_cursor_renderer_native_update_animation");
     }
 }
 
 static void
-on_cursor_sprite_texture_changed (ClutterCursor      *cursor,
-                                  MetaCursorRenderer *cursor_renderer)
+on_cursor_image_changed (ClutterCursor      *cursor,
+                         MetaCursorRenderer *cursor_renderer)
 {
   MetaCursorRendererNative *native =
     META_CURSOR_RENDERER_NATIVE (cursor_renderer);
@@ -350,7 +358,7 @@ meta_cursor_renderer_native_update_sprite (MetaCursorRenderer *cursor_renderer,
                                           data, g_free);
 }
 
-static gboolean
+static void
 meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
                                            ClutterCursor      *cursor)
 {
@@ -363,7 +371,7 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
   MetaRenderer *renderer = meta_backend_get_renderer (backend);
   MetaKms *kms = meta_backend_native_get_kms (backend_native);
   MetaKmsCursorManager *kms_cursor_manager = meta_kms_get_cursor_manager (kms);
-  gboolean cursor_changed, cursor_hw_managed = FALSE;
+  gboolean cursor_changed;
   GList *views;
   GList *l;
 
@@ -373,7 +381,7 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
   if (kms_cursor_manager == NULL)
     {
       g_warn_if_fail (meta_kms_is_shutting_down (kms));
-      return FALSE;
+      return;
     }
 
   if (cursor && clutter_cursor_get_cursor_type (cursor) == CLUTTER_CURSOR_NONE)
@@ -408,8 +416,6 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
         }
       else if (cursor && !meta_backend_is_hw_cursors_inhibited (backend))
         {
-          clutter_cursor_realize_texture (cursor);
-
           if (cursor_changed ||
               !cursor_stage_view->is_hw_cursor_valid)
             {
@@ -452,8 +458,6 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
                                                      NULL);
             }
         }
-
-      cursor_hw_managed |= cursor_stage_view->has_hw_cursor;
     }
 
   if (cursor_changed)
@@ -469,18 +473,24 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
       if (priv->current_cursor)
         {
           priv->texture_changed_handler_id =
-            g_signal_connect (cursor, "texture-changed",
-                              G_CALLBACK (on_cursor_sprite_texture_changed),
+            g_signal_connect (cursor, "image-changed",
+                              G_CALLBACK (on_cursor_image_changed),
                               cursor_renderer);
         }
     }
 
   maybe_schedule_cursor_sprite_animation_frame (native, cursor,
                                                 cursor_changed);
+}
 
-  return (!cursor_hw_managed &&
-          cursor &&
-          clutter_cursor_get_texture (cursor, NULL, NULL));
+static gboolean
+meta_cursor_renderer_native_view_has_hw_cursor (MetaCursorRenderer *cursor_renderer,
+                                                ClutterStageView   *view)
+{
+  CursorStageView *cursor_stage_view =
+    get_cursor_stage_view (META_STAGE_VIEW (view));
+
+  return cursor_stage_view && cursor_stage_view->has_hw_cursor;
 }
 
 static void
@@ -911,8 +921,7 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
   MtkMonitorTransform pipeline_transform;
   const graphene_rect_t *src_rect;
   graphene_matrix_t matrix;
-  CoglTexture *sprite_texture;
-  int tex_width, tex_height;
+  int cursor_width, cursor_height;
   int dst_width;
   int dst_height;
   int crtc_dst_width;
@@ -929,14 +938,14 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
   logical_monitor = meta_monitor_get_logical_monitor (monitor);
 
   logical_transform = meta_logical_monitor_get_transform (logical_monitor);
-  cursor_transform = clutter_cursor_get_texture_transform (cursor);
+  cursor_transform = clutter_cursor_get_transform (cursor);
   relative_transform = mtk_monitor_transform_transform (
     mtk_monitor_transform_invert (cursor_transform),
     meta_monitor_logical_to_crtc_transform (monitor, logical_transform));
   src_rect = clutter_cursor_get_viewport_src_rect (cursor);
-  sprite_texture = clutter_cursor_get_texture (cursor, &hot_x, &hot_y);
-  tex_width = cogl_texture_get_width (sprite_texture);
-  tex_height = cogl_texture_get_height (sprite_texture);
+  clutter_cursor_get_geometry (cursor,
+                               &cursor_width, &cursor_height,
+                               &hot_x, &hot_y);
 
   if (meta_backend_is_stage_views_scaled (priv->backend))
     monitor_scale = meta_logical_monitor_get_scale (logical_monitor);
@@ -950,8 +959,8 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
       float scale_x;
       float scale_y;
 
-      scale_x = (float) dst_width / tex_width;
-      scale_y = (float) dst_height / tex_height;
+      scale_x = (float) dst_width / cursor_width;
+      scale_y = (float) dst_height / cursor_height;
 
       relative_scale_x = scale_x * monitor_scale;
       relative_scale_y = scale_y * monitor_scale;
@@ -970,7 +979,7 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
   else
     {
       relative_scale_x = relative_scale_y =
-        monitor_scale * clutter_cursor_get_texture_scale (cursor);
+        monitor_scale * clutter_cursor_get_scale (cursor);
 
       if (mtk_monitor_transform_is_rotated (cursor_transform))
         {
@@ -986,7 +995,7 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
 
   graphene_matrix_init_identity (&matrix);
   pipeline_transform = mtk_monitor_transform_invert (relative_transform);
-  cursor_scale = clutter_cursor_get_texture_scale (cursor);
+  cursor_scale = clutter_cursor_get_scale (cursor);
   mtk_compute_viewport_matrix (&matrix,
                                width,
                                height,
@@ -1091,8 +1100,7 @@ realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
   ClutterCursor *cursor = CLUTTER_CURSOR (cursor_wayland);
   MetaGpu *gpu = meta_crtc_get_gpu (META_CRTC (crtc_kms));
   MetaGpuKms *gpu_kms = META_GPU_KMS (gpu);
-  CoglTexture *texture;
-  uint width, height;
+  int width, height;
   MetaWaylandBuffer *buffer;
   struct wl_shm_buffer *shm_buffer;
 
@@ -1178,9 +1186,7 @@ realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
        * access to the data, but it's not possible if the buffer is in GPU
        * memory (and possibly tiled too), so if we don't get the right size, we
        * fallback to GL. */
-      texture = clutter_cursor_get_texture (cursor, &hot_x, &hot_y);
-      width = cogl_texture_get_width (texture);
-      height = cogl_texture_get_height (texture);
+      clutter_cursor_get_geometry (cursor, &width, &height, &hot_x, &hot_y);
 
       if (!supports_exact_cursor_size (crtc_kms, width, height))
         {
@@ -1227,26 +1233,87 @@ realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
 }
 
 static gboolean
-realize_cursor_sprite_from_xcursor_for_crtc (MetaCursorRenderer *renderer,
-                                             MetaCrtcKms        *crtc_kms,
-                                             ClutterColorState  *target_color_state,
-                                             MetaCursorXcursor  *cursor_xcursor)
+realize_cursor_sprite_from_data (MetaCursorRenderer *renderer,
+                                 MetaCrtcKms        *crtc_kms,
+                                 ClutterColorState  *target_color_state,
+                                 ClutterCursor      *cursor)
 {
   MetaCursorRendererNative *native = META_CURSOR_RENDERER_NATIVE (renderer);
-  ClutterCursor *cursor = CLUTTER_CURSOR (cursor_xcursor);
-  XcursorImage *xc_image;
+  int width, height, stride;
+  uint8_t *cursor_data;
 
-  xc_image = meta_cursor_xcursor_get_current_image (cursor_xcursor);
+  cursor_data =
+    clutter_cursor_get_data (cursor, &stride);
+  if (!cursor_data)
+    return FALSE;
+
+  clutter_cursor_get_geometry (cursor, &width, &height, NULL, NULL);
 
   return load_scaled_and_transformed_cursor_sprite (native,
                                                     crtc_kms,
                                                     target_color_state,
                                                     cursor,
-                                                    (uint8_t *) xc_image->pixels,
-                                                    xc_image->width,
-                                                    xc_image->height,
-                                                    xc_image->width * 4,
+                                                    cursor_data,
+                                                    width, height,
+                                                    stride,
                                                     GBM_FORMAT_ARGB8888);
+}
+
+static gboolean
+realize_cursor_sprite_from_texture (MetaCursorRenderer *renderer,
+                                    MetaCrtcKms        *crtc_kms,
+                                    ClutterColorState  *target_color_state,
+                                    ClutterCursor      *cursor)
+{
+  MetaCursorRendererNative *native = META_CURSOR_RENDERER_NATIVE (renderer);
+  MetaCursorRendererNativeGpuData *cursor_renderer_gpu_data;
+  MetaCrtc *crtc = META_CRTC (crtc_kms);
+  MetaGpu *gpu = meta_crtc_get_gpu (crtc);
+  MetaGpuKms *gpu_kms = META_GPU_KMS (gpu);
+  CoglTexture *texture;
+  int cursor_width, cursor_height, bpp;
+  uint64_t cursor_stride, cursor_size;
+  g_autofree uint8_t *cursor_data = NULL;
+
+  texture = clutter_cursor_get_texture (cursor);
+  if (!texture)
+    return FALSE;
+
+  clutter_cursor_get_geometry (cursor,
+                               &cursor_width, &cursor_height,
+                               NULL, NULL);
+
+  cursor_renderer_gpu_data =
+    meta_cursor_renderer_native_gpu_data_from_gpu (gpu_kms);
+  bpp =
+    cogl_pixel_format_get_bytes_per_pixel (cursor_renderer_gpu_data->cogl_format,
+                                           0);
+  cursor_stride = cursor_width * bpp;
+  cursor_data = g_malloc_n (cursor_stride, cursor_height);
+  if (!cursor_data)
+    return FALSE;
+
+  cursor_size = cursor_stride * cursor_height;
+  if (cogl_texture_get_data (texture,
+                             cursor_renderer_gpu_data->cogl_format,
+                             cursor_stride,
+                             cursor_data) != cursor_size)
+    {
+      meta_topic (META_DEBUG_KMS,
+                  "cogl_texture_get_data failed for %ux%u",
+                  cursor_width, cursor_height);
+      return FALSE;
+    }
+
+  return load_scaled_and_transformed_cursor_sprite (native,
+                                                    crtc_kms,
+                                                    target_color_state,
+                                                    cursor,
+                                                    cursor_data,
+                                                    cursor_width,
+                                                    cursor_height,
+                                                    cursor_stride,
+                                                    cursor_renderer_gpu_data->drm_format);
 }
 
 static gboolean
@@ -1265,16 +1332,8 @@ realize_cursor_sprite_for_crtc (MetaCursorRenderer *renderer,
 
   COGL_TRACE_BEGIN_SCOPED (CursorRendererNativeRealize,
                            "Meta::CursorRendererNative::realize_cursor_sprite_for_crtc()");
-  if (META_IS_CURSOR_XCURSOR (cursor))
-    {
-      MetaCursorXcursor *cursor_xcursor = META_CURSOR_XCURSOR (cursor);
 
-      return realize_cursor_sprite_from_xcursor_for_crtc (renderer,
-                                                          crtc_kms,
-                                                          target_color_state,
-                                                          cursor_xcursor);
-    }
-  else if (META_IS_CURSOR_WAYLAND (cursor))
+  if (META_IS_CURSOR_WAYLAND (cursor))
     {
       MetaCursorWayland *cursor_wayland = META_CURSOR_WAYLAND (cursor);
 
@@ -1285,7 +1344,16 @@ realize_cursor_sprite_for_crtc (MetaCursorRenderer *renderer,
     }
   else
     {
-      return FALSE;
+      if (realize_cursor_sprite_from_data (renderer,
+                                           crtc_kms,
+                                           target_color_state,
+                                           cursor))
+        return TRUE;
+
+      return realize_cursor_sprite_from_texture (renderer,
+                                                 crtc_kms,
+                                                 target_color_state,
+                                                 cursor);
     }
 }
 
@@ -1298,6 +1366,7 @@ meta_cursor_renderer_native_class_init (MetaCursorRendererNativeClass *klass)
   object_class->finalize = meta_cursor_renderer_native_finalize;
   renderer_class->update_sprite = meta_cursor_renderer_native_update_sprite;
   renderer_class->update_cursor = meta_cursor_renderer_native_update_cursor;
+  renderer_class->view_has_hw_cursor = meta_cursor_renderer_native_view_has_hw_cursor;
 
   quark_cursor_sprite = g_quark_from_static_string ("-meta-cursor-native");
   quark_cursor_renderer_native_gpu_data =
@@ -1306,11 +1375,42 @@ meta_cursor_renderer_native_class_init (MetaCursorRendererNativeClass *klass)
     g_quark_from_static_string ("-meta-cursor-stage-view-native");
 }
 
+static gboolean
+maybe_init_hw_cursor_support_for_gpu (MetaCursorRendererNative *native,
+                                      MetaGpuKms               *gpu_kms)
+{
+  MetaKmsDevice *kms_device = meta_gpu_kms_get_kms_device (gpu_kms);
+  MetaKms *kms = meta_kms_device_get_kms (kms_device);
+  MetaBackend *backend = meta_kms_get_backend (kms);
+  MetaRenderer *renderer = meta_backend_get_renderer (backend);
+  MetaRendererNative *renderer_native = META_RENDERER_NATIVE (renderer);
+
+  if (!meta_renderer_native_get_gpu_data (renderer_native, gpu_kms))
+    return FALSE;
+
+  init_hw_cursor_support_for_gpu (native, gpu_kms);
+  return TRUE;
+}
+
 static void
 on_monitors_changed (MetaMonitorManager       *monitors,
                      MetaCursorRendererNative *native)
 {
+  MetaCursorRendererNativePrivate *priv =
+    meta_cursor_renderer_native_get_instance_private (native);
   MetaCursorRenderer *renderer = META_CURSOR_RENDERER (native);
+  GHashTableIter iter;
+  gpointer key;
+
+  g_hash_table_iter_init (&iter, priv->deferred_hw_cursor_init);
+
+  while (g_hash_table_iter_next (&iter, &key, NULL))
+    {
+      MetaGpuKms *gpu_kms = key;
+
+      if (maybe_init_hw_cursor_support_for_gpu (native, gpu_kms))
+        g_hash_table_iter_remove (&iter);
+    }
 
   meta_cursor_renderer_force_update (renderer);
 }
@@ -1375,11 +1475,16 @@ find_cursor_format_info (MetaGpuKms        *gpu_kms,
 }
 
 static void
-init_hw_cursor_support_for_gpu (MetaGpuKms *gpu_kms)
+init_hw_cursor_support_for_gpu (MetaCursorRendererNative *native,
+                                MetaGpuKms               *gpu_kms)
 {
+  MetaCursorRendererNativePrivate *priv =
+    meta_cursor_renderer_native_get_instance_private (native);
   MetaKmsDevice *kms_device = meta_gpu_kms_get_kms_device (gpu_kms);
   MetaKms *kms = meta_kms_device_get_kms (kms_device);
   MetaBackend *backend = meta_kms_get_backend (kms);
+  MetaRenderer *renderer = meta_backend_get_renderer (backend);
+  MetaRendererNative *renderer_native = META_RENDERER_NATIVE (renderer);
   MetaCursorRendererNativeGpuData *cursor_renderer_gpu_data;
   const MetaFormatInfo *format_info;
   struct gbm_device *gbm_device;
@@ -1388,6 +1493,12 @@ init_hw_cursor_support_for_gpu (MetaGpuKms *gpu_kms)
 
   if (meta_backend_is_headless (backend))
     return;
+
+  if (!meta_renderer_native_get_gpu_data (renderer_native, gpu_kms))
+    {
+      g_hash_table_insert (priv->deferred_hw_cursor_init, gpu_kms, NULL);
+      return;
+    }
 
   cursor_renderer_gpu_data =
     meta_create_cursor_renderer_native_gpu_data (gpu_kms);
@@ -1431,11 +1542,12 @@ init_hw_cursor_support_for_gpu (MetaGpuKms *gpu_kms)
 }
 
 static void
-on_gpu_added_for_cursor (MetaBackend *backend,
-                         MetaGpu     *gpu)
+on_gpu_added_for_cursor (MetaBackend              *backend,
+                         MetaGpu                  *gpu,
+                         MetaCursorRendererNative *native)
 {
   if (META_IS_GPU_KMS (gpu))
-    init_hw_cursor_support_for_gpu (META_GPU_KMS (gpu));
+    init_hw_cursor_support_for_gpu (native, META_GPU_KMS (gpu));
 }
 
 static void
@@ -1526,7 +1638,8 @@ init_hw_cursor_support (MetaCursorRendererNative *cursor_renderer_native)
       if (!META_IS_GPU_KMS (gpu))
         continue;
 
-      init_hw_cursor_support_for_gpu (META_GPU_KMS (gpu));
+      init_hw_cursor_support_for_gpu (cursor_renderer_native,
+                                      META_GPU_KMS (gpu));
     }
 
   seat = meta_backend_get_default_seat (priv->backend);
@@ -1591,7 +1704,8 @@ meta_cursor_renderer_native_new (MetaBackend *backend)
                            G_CALLBACK (on_monitors_changed),
                            cursor_renderer_native, 0);
   g_signal_connect (backend, "gpu-added",
-                    G_CALLBACK (on_gpu_added_for_cursor), NULL);
+                    G_CALLBACK (on_gpu_added_for_cursor),
+                    cursor_renderer_native);
   g_signal_connect (backend,
                     "prepare-shutdown",
                     G_CALLBACK (on_prepare_shutdown),
@@ -1607,4 +1721,9 @@ meta_cursor_renderer_native_new (MetaBackend *backend)
 static void
 meta_cursor_renderer_native_init (MetaCursorRendererNative *native)
 {
+  MetaCursorRendererNativePrivate *priv =
+    meta_cursor_renderer_native_get_instance_private (native);
+
+  priv->deferred_hw_cursor_init =
+    g_hash_table_new (g_direct_hash, g_direct_equal);
 }
