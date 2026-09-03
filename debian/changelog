@@ -7,7 +7,7 @@ mutter (51~rc-0ubuntu1) stonking; urgency=medium
   * Merge packaging from unstable
 
   [ Daniel van Vugt ]
-  * New upstream release 51.rc
+  * New upstream release 51.rc (LP: #2013039, LP: #2150377, LP: #2161055)
   * debian/control:
     - Drop dependency on Glycin per release 51.rc
     - Bump libinput requirement to 1.31 per release 51.beta
