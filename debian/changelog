@@ -1,3 +1,11 @@
+mutter (51~rc-0ubuntu2) UNRELEASED; urgency=medium
+
+  * Drop debian/mutter-common.gsettings-override because "experimental-features"
+    doesn't exist anymore since 51.beta, and the features we overrode have not
+    been experimental since 50.0. (LP: #2166433)
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Fri, 04 Sep 2026 10:27:59 +0800
+
 mutter (51~rc-0ubuntu1) stonking; urgency=medium
 
   [ Jeremy Bícha ]
