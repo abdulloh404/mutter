@@ -1,10 +1,10 @@
 include:
   - project: 'Infrastructure/freedesktop-ci-templates'
     file: 'templates/fedora.yml'
-    ref: '145b1bc7ef1702d2bd71584010d7113c6786a506'
+    ref: 'd472159ceefa7d559a0586444469262882174c68'
   - project: 'Infrastructure/freedesktop-ci-templates'
     file: 'templates/ci-fairy.yml'
-    ref: 'aec7a6ce7bb38902c70641526f6611e27141784a'
+    ref: 'd472159ceefa7d559a0586444469262882174c68'
   - component: gitlab.gnome.org/GNOME/citemplates/release-service@master
     inputs:
       job-stage: deploy
@@ -110,8 +110,8 @@ variables:
   extends:
     - .skip-git-clone
   variables:
-    FDO_DISTRIBUTION_VERSION: 44
-    BASE_TAG: '2026-07-23.0'
+    FDO_DISTRIBUTION_VERSION: 45
+    BASE_TAG: '2026-09-10.0'
     MUTTER_USER: 'meta-user'
     FDO_DISTRIBUTION_PACKAGES:
       accountsservice-devel
@@ -129,9 +129,7 @@ variables:
       xorg-x11-proto-devel
       qemu-system-x86-core
       busybox
-      zenity
       gnome-desktop-testing
-      ruff
       mypy
       umockdev-devel
       libheif-devel
@@ -176,11 +174,9 @@ variables:
       dnf builddep -y kernel --setopt=install_weak_deps=False
       dnf builddep -y gi-docgen --setopt=install_weak_deps=False
       dnf builddep -y wayland --setopt=install_weak_deps=False
-      dnf builddep -y gtk4 --setopt=install_weak_deps=False
 
       if [[ x"$(uname -m )" = "xx86_64" ]] ; then
-        # deprecated header no longer included in openssl-devel
-        dnf install -y virtme-ng openssl-devel-engine
+        dnf install -y virtme-ng
       fi
 
       rpm -e --nodeps gnome-bluetooth-libs-devel \
@@ -559,7 +555,7 @@ build-wayland-only@x86_64:
     - .test-mutter-base
   script:
     - glib-compile-schemas $GSETTINGS_SCHEMA_DIR
-    - mkdir -m 1777 /tmp/.X11-unix
+    - mkdir -p -m 1777 /tmp/.X11-unix
     - ./src/tests/meta-dbus-runner.py
         --
         meson test
@@ -658,9 +654,13 @@ can-run-gnome-kiosk@x86_64:
     - sudo meson install --no-rebuild -C build
   script:
     - .gitlab-ci/checkout-gnome-kiosk.sh
-    - meson setup gnome-kiosk gnome-kiosk/build --prefix /usr -Dbuildtype=debugoptimized --werror
+    - meson setup gnome-kiosk gnome-kiosk/build
+        --prefix /usr
+        --werror
+        -Dbuildtype=debugoptimized
+        -Db_sanitize='["address"]'
     - sudo meson install -C gnome-kiosk/build
-    - mkdir -m 1777 /tmp/.X11-unix
+    - mkdir -p -m 1777 /tmp/.X11-unix
     - dbus-run-session -- meson test -C gnome-kiosk/build --timeout-multiplier 5
   artifacts:
     expire_in: 7 day
@@ -690,7 +690,7 @@ can-run-gnome-shell@x86_64:
         --werror
         --fatal-meson-warnings
     - sudo meson install -C gnome-shell/build
-    - mkdir -m 1777 /tmp/.X11-unix
+    - mkdir -p -m 1777 /tmp/.X11-unix
     - dbus-run-session --
         meson test -C gnome-shell/build
           --timeout-multiplier 5
@@ -748,7 +748,7 @@ dist-mutter:
         --wrap-mode nofallback
         -Dbuildtype=debugoptimized
     - glib-compile-schemas $GSETTINGS_SCHEMA_DIR
-    - mkdir -m 1777 /tmp/.X11-unix
+    - mkdir -p -m 1777 /tmp/.X11-unix
     - ./src/tests/meta-dbus-runner.py
         --
         meson dist -C build --include-subprojects
@@ -786,7 +786,7 @@ installed-tests-mutter@x86_64:
     - build-mutter@x86_64
   script:
     - meson install -C build --no-rebuild
-    - mkdir -m 1777 /tmp/.X11-unix
+    - mkdir -p -m 1777 /tmp/.X11-unix
     - mkdir installed-tests-logs
     - gnome-desktop-testing-runner -L installed-tests-logs mutter
   artifacts:

@@ -1811,6 +1811,42 @@ test_case_do (TestCase    *test,
 
       meta_window_set_maximize_flags (window, flags);
     }
+  else if (strcmp (argv[0], "set_unmaximize_flag") == 0)
+    {
+      MetaWindow *window;
+      MetaTestClient *client;
+      const char *window_id;
+      MetaMaximizeFlags flags;
+
+      if (argc != 3)
+        BAD_COMMAND ("usage: %s <client-id>/<window-id> [vertically|horizontally]", argv[0]);
+
+      if (!test_case_parse_window_id (test, argv[1], &client, &window_id, error))
+        return FALSE;
+
+      window = meta_test_client_find_window (client, window_id, error);
+      if (!window)
+        return FALSE;
+
+      if (strcmp (argv[2], "vertically") == 0)
+        {
+          flags = META_MAXIMIZE_VERTICAL;
+        }
+      else if (strcmp (argv[2], "horizontally") == 0)
+        {
+          flags = META_MAXIMIZE_HORIZONTAL;
+        }
+      else
+        {
+          g_set_error (error,
+                       META_TEST_CLIENT_ERROR,
+                       META_TEST_CLIENT_ERROR_ASSERTION_FAILED,
+                       "Invalid tile mode '%s'", argv[2]);
+          return FALSE;
+        }
+
+      meta_window_set_unmaximize_flags (window, flags);
+    }
   else if (strcmp (argv[0], "set_window_type") == 0)
     {
       g_autoptr (GTypeClass) window_type_class = NULL;
@@ -2450,13 +2486,70 @@ test_case_do (TestCase    *test,
                                   error))
         return FALSE;
     }
-  else if (strcmp (argv[0], "assert_position") == 0)
+  else if (strcmp (argv[0], "assert_client_size") == 0)
     {
+      MetaTestClient *client;
+      const char *window_id;
       MetaWindow *window;
+      int width;
+      int height;
+      int client_window_width;
+      int client_window_height;
+      g_autofree char *width_str = NULL;
+      g_autofree char *height_str = NULL;
+      MtkRectangle client_content_rect;
 
       if (argc != 4)
         {
-          BAD_COMMAND ("usage: %s <client-id>/<window-id> <x> <y>",
+          BAD_COMMAND ("usage: %s <client-id>/<window-id> <width> <height>",
+                       argv[0]);
+        }
+
+      if (!test_case_parse_window_id (test, argv[1], &client, &window_id, error))
+        return FALSE;
+
+      window = meta_test_client_find_window (client, window_id, error);
+      if (!window)
+        return FALSE;
+
+      width = parse_window_size (window, argv[2]);
+      height = parse_window_size (window, argv[3]);
+      client_window_width = width;
+      client_window_height = height;
+
+      width_str = g_strdup_printf ("%d", client_window_width);
+      height_str = g_strdup_printf ("%d", client_window_height);
+
+      if (!meta_test_client_do (client, error, argv[0],
+                                window_id,
+                                width_str,
+                                height_str,
+                                NULL))
+        return FALSE;
+
+      meta_window_get_client_content_rect (window, &client_content_rect);
+
+      if (client_content_rect.width != client_window_width ||
+          client_content_rect.height != client_window_height)
+        {
+          g_set_error (error,
+                       META_TEST_CLIENT_ERROR,
+                       META_TEST_CLIENT_ERROR_ASSERTION_FAILED,
+                       "Expected client size %dx%d didn't match actual size %dx%d",
+                       client_window_width, client_window_height,
+                       client_content_rect.width, client_content_rect.height);
+          return FALSE;
+        }
+    }
+  else if (strcmp (argv[0], "assert_position") == 0)
+    {
+      MetaWindow *window;
+      int x;
+      int y;
+
+      if (argc != 4 && argc != 3)
+        {
+          BAD_COMMAND ("usage: %s <client-id>/<window-id> [<x> <y>|center]",
                        argv[0]);
         }
 
@@ -2471,8 +2564,26 @@ test_case_do (TestCase    *test,
 
       MtkRectangle frame_rect;
       meta_window_get_frame_rect (window, &frame_rect);
-      int x = parse_window_size (window, argv[2]);
-      int y = parse_window_size (window, argv[3]);
+
+      if (argc == 4)
+        {
+          x = parse_window_size (window, argv[2]);
+          y = parse_window_size (window, argv[3]);
+        }
+      else if (strcmp (argv[2], "center") == 0)
+        {
+          MtkRectangle work_area;
+
+          meta_window_get_work_area_current_monitor (window, &work_area);
+
+          x = (int) roundf ((work_area.width - frame_rect.width) / 2.0f);
+          y = (int) roundf ((work_area.height - frame_rect.height) / 2.0f);
+        }
+      else
+        {
+          BAD_COMMAND ("Invalid symbolic position %s", argv[2]);
+        }
+
       if (frame_rect.x != x || frame_rect.y != y)
         {
           g_set_error (error,

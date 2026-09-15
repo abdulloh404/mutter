@@ -1265,6 +1265,7 @@ if have_xwayland
       'suite': 'x11',
       'depends': [
         x11_test_client_executables['xwayland-allow-commits-test'],
+        x11_test_client_executables['user-position'],
       ],
       'sources': [
         'x11-tests.c',
@@ -1377,6 +1378,7 @@ stacking_tests = [
   'strut-monitor-changes',
   'window-placement',
   'x11-move',
+  'x11-size',
   'map-maximized',
   'map-fullscreen',
   'fullscreen-on-monitor',
@@ -1411,6 +1413,7 @@ stacking_tests = [
   'barrier-race',
   'unmaximize-headless',
   'map-after-headless',
+  'partial-unmaximize',
 ]
 
 foreach stacking_test: stacking_tests

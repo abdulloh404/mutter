@@ -1,5 +1,5 @@
 project('mutter', 'c',
-  version: '51.rc',
+  version: '51.0',
   meson_version: '>= 1.5.0',
   license: 'GPL-2.0-or-later',
 )
@@ -25,7 +25,7 @@ pango_req = '>= 1.46.0'
 cairo_req = '>= 1.10.0'
 pangocairo_req = '>= 1.20'
 pixman_req = '>= 0.42'
-gsettings_desktop_schemas_req = '>= 51.alpha'
+gsettings_desktop_schemas_req = '>= 51.rc'
 x11_req = '>= 1.7.0'
 xcomposite_req = '>= 0.4'
 xkbcommon_req = '>= 0.4.3'
@@ -46,7 +46,7 @@ gudev_req = '>= 238'
 umockdev_req = '>= 0.3.0'
 
 # wayland version requirements
-wayland_server_req = '>= 1.24'
+wayland_server_req = '>= 1.26'
 wayland_protocols_req = '>= 1.48'
 
 # native backend version requirements

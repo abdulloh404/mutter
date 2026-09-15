@@ -35,6 +35,8 @@ enum
 
   /* backlight */
   BACKLIGHT_CHANGED,
+  BACKLIGHT_ADDED,
+  BACKLIGHT_REMOVED,
 
   N_SIGNALS
 };
@@ -248,6 +250,45 @@ meta_udev_backlight_find_type (GList      *devices,
   return NULL;
 }
 
+static gboolean
+meta_udev_backlight_matches_connector (GUdevDevice *device,
+                                       const char  *connector_suffix,
+                                       gboolean     enabled_only)
+{
+  g_autoptr (GUdevDevice) parent = NULL;
+  const char *prop;
+
+  /* Only look for raw backlight interfaces */
+  prop = g_udev_device_get_sysfs_attr (device, "type");
+  if (g_strcmp0 (prop, "raw") != 0)
+    return FALSE;
+
+  /* Raw backlight interfaces registered by the drm driver will have the
+   * drm-connector as their parent.
+   */
+  parent = g_udev_device_get_parent_with_subsystem (device, "drm", "drm_connector");
+  if (!parent)
+    return FALSE;
+
+  /* The drm-connector name is in the form `card[n]-[connector-name]`, so
+   * let's check that the suffix of it matches the connector name to make
+   * sure this backlight belongs to the connector.
+   */
+  prop = g_udev_device_get_name (parent);
+  if (!prop || !g_str_has_suffix (prop, connector_suffix))
+    return FALSE;
+
+  if (enabled_only)
+    {
+      /* Also make sure the connector is actually enabled */
+      prop = g_udev_device_get_sysfs_attr (parent, "enabled");
+      if (g_strcmp0 (prop, "enabled") != 0)
+        return FALSE;
+    }
+
+  return TRUE;
+}
+
 static GUdevDevice *
 meta_udev_backlight_find_for_connector (GList      *devices,
                                         const char *connector_name)
@@ -255,35 +296,27 @@ meta_udev_backlight_find_for_connector (GList      *devices,
   GList *l;
   g_autofree char *connector_suffix = g_strdup_printf ("-%s", connector_name);
 
+  /* Prefer a backlight whose connector is enabled, but accept a disabled
+   * one over falling through to the raw fallback.
+   */
+
   for (l = devices; l; l = l->next)
     {
       GUdevDevice *device = G_UDEV_DEVICE (l->data);
-      g_autoptr (GUdevDevice) parent = NULL;
-      const char *prop;
 
-      /* Only look for raw backlight interfaces */
-      prop = g_udev_device_get_sysfs_attr (device, "type");
-      if (g_strcmp0 (prop, "raw") != 0)
+      if (!meta_udev_backlight_matches_connector (device, connector_suffix,
+                                                  TRUE))
         continue;
 
-      /* Raw backlight interfaces registered by the drm driver will have the
-       * drm-connector as their parent.
-       */
-      parent = g_udev_device_get_parent_with_subsystem (device, "drm", "drm_connector");
-      if (!parent)
-        continue;
+      return g_object_ref (device);
+    }
 
-      /* The drm-connector name is in the form `card[n]-[connector-name]`, so
-       * let's check that the suffix of it matches the connector name to make
-       * sure this backlight belongs to the connector.
-       */
-      prop = g_udev_device_get_name (parent);
-      if (!prop || !g_str_has_suffix (prop, connector_suffix))
-        continue;
+  for (l = devices; l; l = l->next)
+    {
+      GUdevDevice *device = G_UDEV_DEVICE (l->data);
 
-      /* Also make sure the connector is actually enabled */
-      prop = g_udev_device_get_sysfs_attr (parent, "enabled");
-      if (g_strcmp0 (prop, "enabled") != 0)
+      if (!meta_udev_backlight_matches_connector (device, connector_suffix,
+                                                  FALSE))
         continue;
 
       return g_object_ref (device);
@@ -362,7 +395,11 @@ on_backlight_uevent (GUdevClient *client,
 {
   MetaUdev *udev = META_UDEV (user_data);
 
-  if (g_str_equal (action, "change"))
+  if (g_str_equal (action, "add"))
+    g_signal_emit (udev, signals[BACKLIGHT_ADDED], 0, device);
+  else if (g_str_equal (action, "remove"))
+    g_signal_emit (udev, signals[BACKLIGHT_REMOVED], 0, device);
+  else if (g_str_equal (action, "change"))
     g_signal_emit (udev, signals[BACKLIGHT_CHANGED], 0, device);
 }
 
@@ -461,6 +498,20 @@ meta_udev_class_init (MetaUdevClass *klass)
                   G_UDEV_TYPE_DEVICE);
   signals[BACKLIGHT_CHANGED] =
     g_signal_new ("backlight-changed",
+                  G_TYPE_FROM_CLASS (object_class),
+                  G_SIGNAL_RUN_LAST,
+                  0, NULL, NULL, NULL,
+                  G_TYPE_NONE, 1,
+                  G_UDEV_TYPE_DEVICE);
+  signals[BACKLIGHT_ADDED] =
+    g_signal_new ("backlight-added",
+                  G_TYPE_FROM_CLASS (object_class),
+                  G_SIGNAL_RUN_LAST,
+                  0, NULL, NULL, NULL,
+                  G_TYPE_NONE, 1,
+                  G_UDEV_TYPE_DEVICE);
+  signals[BACKLIGHT_REMOVED] =
+    g_signal_new ("backlight-removed",
                   G_TYPE_FROM_CLASS (object_class),
                   G_SIGNAL_RUN_LAST,
                   0, NULL, NULL, NULL,

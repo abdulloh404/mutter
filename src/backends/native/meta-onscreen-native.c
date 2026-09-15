@@ -2306,43 +2306,16 @@ ensure_back_bo (MetaOnscreenNative *onscreen_native)
     }
 }
 
-static void
-meta_onscreen_native_flush_state (CoglContext          *ctx,
-                                  CoglFramebuffer      *draw_buffer,
-                                  CoglFramebuffer      *read_buffer,
-                                  CoglFramebufferState  state)
+static CoglFramebuffer *
+meta_onscreen_native_get_bind_buffer (CoglFramebuffer *framebuffer)
 {
-  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (draw_buffer);
-  CoglFramebufferClass *framebuffer_class =
-    COGL_FRAMEBUFFER_CLASS (meta_onscreen_native_parent_class);
-
-  COGL_TRACE_BEGIN_SCOPED (MetaRendererNativeFlushState,
-                           "Meta::OnscreenNative::flush_state()");
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (framebuffer);
 
   if (onscreen_native->gbm.surface)
-    {
-      framebuffer_class->flush_state (ctx, draw_buffer, read_buffer, state);
-      return;
-    }
+    return framebuffer;
 
-  /* First bind the back buffer FBO */
-  if (state & COGL_FRAMEBUFFER_STATE_BIND)
-    {
-      CoglFramebuffer *bind_fbo;
-
-      ensure_back_bo (onscreen_native);
-      bind_fbo = COGL_FRAMEBUFFER (onscreen_native->gbm.back->cogl_fbo);
-      framebuffer_class->flush_state (ctx,
-                                      bind_fbo, bind_fbo,
-                                      COGL_FRAMEBUFFER_STATE_BIND);
-    }
-
-  /* Then flush the remaining state, which synchronizes the FBO state to the
-   * MetaOnscreenNative ancestor CoglFramebuffer's state.
-   */
-  state &= ~COGL_FRAMEBUFFER_STATE_BIND;
-  if (state)
-    framebuffer_class->flush_state (ctx, draw_buffer, read_buffer, state);
+  ensure_back_bo (onscreen_native);
+  return COGL_FRAMEBUFFER (onscreen_native->gbm.back->cogl_fbo);
 }
 
 static int
@@ -2661,21 +2634,6 @@ post_nonprimary_plane_update (MetaOnscreenNative *onscreen_native,
                                META_KMS_UPDATE_FLAG_NONE);
 }
 
-static void
-discard_pending_swap (ClutterFrame **frame)
-{
-  if (frame && *frame)
-    {
-      MetaFrameNative *frame_native;
-      MetaKmsUpdate *kms_update;
-
-      frame_native = meta_frame_native_from_frame (*frame);
-      kms_update = meta_frame_native_steal_kms_update (frame_native);
-      g_clear_pointer (&kms_update, meta_kms_update_free);
-      g_clear_pointer (frame, clutter_frame_unref);
-    }
-}
-
 void
 meta_onscreen_native_discard_pending_swaps (CoglOnscreen *onscreen)
 {
@@ -2689,7 +2647,7 @@ meta_onscreen_native_discard_pending_swaps (CoglOnscreen *onscreen)
   render_source_remove_frame (onscreen_native->render_source,
                               onscreen_native->next_frame);
   g_clear_pointer (&onscreen_native->next_frame_ready_source, g_source_destroy);
-  discard_pending_swap (&onscreen_native->next_frame);
+  g_clear_pointer (&onscreen_native->next_frame, clutter_frame_unref);
 }
 
 static gboolean
@@ -3232,8 +3190,8 @@ should_try_fbos (CoglOnscreen *onscreen)
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen_native);
   CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
   CoglDisplay *cogl_display = cogl_context_get_display (cogl_context);
-  CoglRendererEGL *renderer_egl =
-    COGL_RENDERER_EGL (cogl_display_get_renderer (cogl_display));
+  CoglRenderer *renderer = cogl_display_get_renderer (cogl_display);
+  CoglRendererEGL *renderer_egl = COGL_RENDERER_EGL (renderer);
   gboolean is_nvidia, has_partial_updates;
   const char *use_fbos;
 
@@ -3248,6 +3206,14 @@ should_try_fbos (CoglOnscreen *onscreen)
                   try ? "T" : "Not t",
                   use_fbos);
       return try;
+    }
+
+  if (!cogl_renderer_is_hardware_accelerated (renderer))
+    {
+      meta_topic (META_DEBUG_KMS,
+                  "Not trying FBO path because "
+                  "renderer isn't hardware accelerated");
+      return FALSE;
     }
 
   is_nvidia = meta_onscreen_native_is_nvidia (onscreen_native);
@@ -3923,7 +3889,7 @@ meta_onscreen_native_class_init (MetaOnscreenNativeClass *klass)
   object_class->dispose = meta_onscreen_native_dispose;
 
   framebuffer_class->allocate = meta_onscreen_native_allocate;
-  framebuffer_class->flush_state = meta_onscreen_native_flush_state;
+  framebuffer_class->get_bind_buffer = meta_onscreen_native_get_bind_buffer;
   framebuffer_class->is_y_flipped = meta_onscreen_native_is_y_flipped;
 
   onscreen_class->queue_damage_region =

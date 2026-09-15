@@ -39,18 +39,9 @@ gboolean meta_window_config_is_maximized (MetaWindowConfig *config);
 META_EXPORT_TEST
 gboolean meta_window_config_is_any_maximized (MetaWindowConfig *config);
 
-MetaMaximizeFlags meta_window_config_get_maximize_flags (MetaWindowConfig *config);
-
 gboolean meta_window_config_is_maximized_horizontally (MetaWindowConfig *config);
 
 gboolean meta_window_config_is_maximized_vertically (MetaWindowConfig *config);
-
-void meta_window_config_set_maximize_flags (MetaWindowConfig  *config,
-                                            MetaMaximizeFlags  flags);
-
-META_EXPORT_TEST
-void meta_window_config_unset_maximize_flags (MetaWindowConfig  *config,
-                                              MetaMaximizeFlags  flags);
 
 void meta_window_config_set_maximized_directions (MetaWindowConfig *window_config,
                                                   gboolean          horizontally,
@@ -92,3 +83,8 @@ const MtkRectangle * meta_window_config_get_saved_rect (MetaWindowConfig *config
 
 void meta_window_config_set_from (MetaWindowConfig *config,
                                   MetaWindowConfig *other);
+
+void meta_window_config_update_rect (MetaWindowConfig *window_config,
+                                     MtkRectangle      rect);
+
+void meta_window_config_set_has_position (MetaWindowConfig *window_config);

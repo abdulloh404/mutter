@@ -382,7 +382,7 @@ send_configure_notify (MetaWindow *window)
   event.xconfigure.above = None; /* FIXME */
   event.xconfigure.override_redirect = False;
 
-  meta_topic (META_DEBUG_GEOMETRY,
+  meta_topic (META_DEBUG_X11,
               "Sending synthetic configure notify to %s with x: %d y: %d w: %d h: %d",
               window->desc,
               event.xconfigure.x, event.xconfigure.y,
@@ -548,11 +548,19 @@ meta_window_x11_initialize_state (MetaWindow *window)
 {
   MetaWindowX11 *window_x11 = META_WINDOW_X11 (window);
   MetaWindowX11Private *priv = meta_window_x11_get_instance_private (window_x11);
-  MetaWindowConfig *config;
+  g_autoptr (MetaWindowConfig) config = NULL;
 
-  config = priv->wm_state_config;
-  if (!config)
-    config = window->config;
+  if (meta_window_is_ready (window))
+    {
+      config = meta_window_config_new_from (window->config);
+    }
+  else
+    {
+      config = priv->wm_state_config;
+      if (!config)
+        config = window->config;
+      g_object_ref (config);
+    }
 
   /* For override-redirect windows, save the client rect
    * directly. window->config->rect was assigned from the XWindowAttributes
@@ -566,6 +574,9 @@ meta_window_x11_initialize_state (MetaWindow *window)
     {
       priv->client_rect = meta_window_config_get_rect (config);
       window->buffer_rect = meta_window_config_get_rect (config);
+
+      meta_window_x11_update_shape_region (window);
+      meta_window_x11_update_input_region (window);
     }
   else
     {
@@ -585,10 +596,10 @@ meta_window_x11_initialize_state (MetaWindow *window)
       if (window->size_hints.flags & META_SIZE_HINTS_USER_POSITION ||
           meta_window_config_get_is_fullscreen (config))
         meta_window_config_set_position (config, rect.x, rect.y);
-    }
 
-  meta_window_x11_update_shape_region (window);
-  meta_window_x11_update_input_region (window);
+      if (meta_window_is_ready (window))
+        meta_window_process_config (window, config);
+    }
 }
 
 static void
@@ -1122,7 +1133,7 @@ update_net_frame_extents (MetaWindow *window)
   data[2] = top;
   data[3] = bottom;
 
-  meta_topic (META_DEBUG_GEOMETRY,
+  meta_topic (META_DEBUG_X11,
               "Setting _NET_FRAME_EXTENTS on managed window 0x%lx "
               "to left = %lu, right = %lu, top = %lu, bottom = %lu",
               xwindow, data[0], data[1], data[2], data[3]);
@@ -1301,7 +1312,7 @@ meta_window_x11_move_resize_internal (MetaWindow                *window,
   size_dx = constrained_rect.width - frame_rect.width;
   size_dy = constrained_rect.height - frame_rect.height;
 
-  meta_window_config_set_rect (window->config, constrained_rect);
+  meta_window_config_update_rect (window->config, constrained_rect);
   frame_rect = meta_window_config_get_rect (window->config);
 
   if (priv->frame)
@@ -1523,6 +1534,12 @@ meta_window_x11_move_resize_internal (MetaWindow                *window,
   *result |= META_MOVE_RESIZE_RESULT_UPDATE_UNCONSTRAINED;
 
   update_gtk_edge_constraints (window);
+
+  if (need_resize_client)
+    {
+      meta_window_x11_update_shape_region (window);
+      meta_window_x11_update_input_region (window);
+    }
 }
 
 static gboolean
@@ -2111,7 +2128,7 @@ meta_window_x11_constructed (GObject *object)
   meta_window_protocol_to_stage_rect (window, &rect, &rect);
 
   window->config = meta_window_config_new ();
-  meta_window_config_set_rect (window->config, rect);
+  meta_window_config_update_rect (window->config, rect);
 
   /* size_hints are the "request" */
   window->size_hints.x = rect.x;
@@ -2803,7 +2820,7 @@ meta_window_move_resize_request (MetaWindow  *window,
     }
   else
     {
-      meta_topic (META_DEBUG_GEOMETRY,
+      meta_topic (META_DEBUG_X11,
 		  "Not allowing position change for window %s PROGRAM_POSITION 0x%lx USER_POSITION 0x%lx type %u",
 		  window->desc, window->size_hints.flags & META_SIZE_HINTS_PROGRAM_POSITION,
 		  window->size_hints.flags & META_SIZE_HINTS_USER_POSITION,
@@ -2897,7 +2914,7 @@ meta_window_move_resize_request (MetaWindow  *window,
               window->has_fullscreen_func &&
               !meta_window_is_fullscreen (window))
             {
-              meta_topic (META_DEBUG_GEOMETRY,
+              meta_topic (META_DEBUG_X11,
                           "Treating resize request of legacy application %s as a "
                           "fullscreen request",
                           window->desc);
@@ -4680,23 +4697,29 @@ meta_window_x11_configure (MetaWindow *window)
   window_config = meta_window_take_pending_config (window);
   if (!window_config)
     window_config = meta_window_config_new_from (window->config);
-  if (window->showing_for_first_time)
-    meta_window_config_set_initial (window_config);
 
   if (priv->wm_state_config)
     {
       meta_window_config_set_from (window_config, priv->wm_state_config);
       g_clear_object (&priv->wm_state_config);
     }
+
+  if (window->showing_for_first_time)
+    meta_window_config_set_initial (window_config);
+
+  if (window->size_hints.flags & META_SIZE_HINTS_USER_POSITION)
+    meta_window_config_set_has_position (window_config);
+
   meta_window_emit_configure (window, window_config);
 
   new_rect = meta_window_config_get_rect (window_config);
 
-  meta_topic (META_DEBUG_GEOMETRY,
+  meta_topic (META_DEBUG_X11,
               "Window %s pre-configured at (%i,%i) [%ix%i]",
               window->desc, new_rect.x, new_rect.y, new_rect.width, new_rect.height);
 
-  if (meta_window_config_has_position (window_config))
+  if (meta_window_config_has_position (window_config) ||
+      meta_window_config_get_is_fullscreen (window_config))
     {
       MetaDisplay *display = meta_window_get_display (window);
       MetaContext *context = meta_display_get_context (display);

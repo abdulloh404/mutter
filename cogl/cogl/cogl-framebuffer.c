@@ -287,23 +287,10 @@ cogl_framebuffer_get_internal_format (CoglFramebuffer *framebuffer)
   return priv->internal_format;
 }
 
-static void
-cogl_real_flush_framebuffer_state (CoglContext          *ctx,
-                                   CoglFramebuffer      *draw_buffer,
-                                   CoglFramebuffer      *read_buffer,
-                                   CoglFramebufferState  state)
+static CoglFramebuffer *
+cogl_real_get_bind_buffer (CoglFramebuffer *framebuffer)
 {
-  CoglDriver *driver = cogl_context_get_driver (ctx);
-  CoglDriverClass *driver_klass = COGL_DRIVER_GET_CLASS (driver);
-
-  if (driver_klass->flush_framebuffer_state)
-    {
-      driver_klass->flush_framebuffer_state (driver,
-                                             ctx,
-                                             draw_buffer,
-                                             read_buffer,
-                                             state);
-    }
+  return framebuffer;
 }
 
 static void
@@ -393,7 +380,7 @@ cogl_framebuffer_class_init (CoglFramebufferClass *klass)
                   G_TYPE_NONE,
                   0);
 
-  klass->flush_state = cogl_real_flush_framebuffer_state;
+  klass->get_bind_buffer = cogl_real_get_bind_buffer;
 }
 
 /* This version of cogl_clear can be used internally as an alternative
@@ -1093,19 +1080,55 @@ _cogl_framebuffer_compare (CoglFramebuffer *a,
   return differences;
 }
 
+static CoglFramebuffer *
+get_bind_buffer (CoglFramebuffer *framebuffer)
+{
+  CoglFramebufferClass *framebuffer_klass =
+    COGL_FRAMEBUFFER_GET_CLASS (framebuffer);
+
+  return framebuffer_klass->get_bind_buffer (framebuffer);
+}
+
 void
 cogl_context_flush_framebuffer_state (CoglContext          *ctx,
                                       CoglFramebuffer      *draw_buffer,
                                       CoglFramebuffer      *read_buffer,
                                       CoglFramebufferState  state)
 {
-  CoglFramebufferClass *framebuffer_klass =
-    COGL_FRAMEBUFFER_GET_CLASS (draw_buffer);
+  CoglDriver *driver = cogl_context_get_driver (ctx);
+  CoglDriverClass *driver_klass = COGL_DRIVER_GET_CLASS (driver);
 
-  framebuffer_klass->flush_state (ctx,
-                                  draw_buffer,
-                                  read_buffer,
-                                  state);
+  if (!driver_klass->flush_framebuffer_state)
+    return;
+
+  /* First bind the draw/read bind buffers */
+  if (state & COGL_FRAMEBUFFER_STATE_BIND)
+    {
+      CoglFramebuffer *draw_bind_buffer, *read_bind_buffer;
+
+      draw_bind_buffer = get_bind_buffer (draw_buffer);
+      read_bind_buffer = get_bind_buffer (read_buffer);
+
+      if (draw_bind_buffer != draw_buffer ||
+          read_bind_buffer != read_buffer)
+        {
+          driver_klass->flush_framebuffer_state (driver, ctx,
+                                                 draw_bind_buffer,
+                                                 read_bind_buffer,
+                                                 COGL_FRAMEBUFFER_STATE_BIND);
+          state &= ~COGL_FRAMEBUFFER_STATE_BIND;
+        }
+    }
+
+  /* Then flush the remaining state, which synchronizes the FBO state to the
+   * MetaOnscreenNative ancestor CoglFramebuffer's state.
+   */
+  if (state)
+    {
+      driver_klass->flush_framebuffer_state (driver, ctx,
+                                             draw_buffer, read_buffer,
+                                             state);
+    }
 }
 
 static void

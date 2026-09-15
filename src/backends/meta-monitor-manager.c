@@ -220,6 +220,9 @@ meta_monitor_manager_update_logical_monitors (MetaMonitorManager *manager,
   logical_monitor_configs =
     config ? g_list_copy (config->logical_monitor_configs) : NULL;
 
+  g_list_foreach (manager->monitors,
+                  (GFunc) meta_monitor_set_logical_monitor, NULL);
+
   old_logical_monitors = g_steal_pointer (&manager->logical_monitors);
 
   l_logical = old_logical_monitors;
@@ -314,6 +317,23 @@ meta_monitor_manager_power_save_mode_changed (MetaMonitorManager        *manager
     meta_orientation_manager_uninhibit_tracking (orientation_manager);
 }
 
+void
+meta_monitor_manager_set_power_save_mode (MetaMonitorManager *monitor_manager,
+                                          MetaPowerSave       mode)
+{
+  MetaPowerSaveChangeReason reason;
+  MetaMonitorManagerClass *klass;
+
+  klass = META_MONITOR_MANAGER_GET_CLASS (monitor_manager);
+  if (klass->set_power_save_mode)
+    klass->set_power_save_mode (monitor_manager, mode);
+
+  reason = META_POWER_SAVE_CHANGE_REASON_MODE_CHANGE;
+  meta_monitor_manager_power_save_mode_changed (monitor_manager,
+                                                mode,
+                                                reason);
+}
+
 static void
 power_save_mode_changed (MetaMonitorManager *manager,
                          GParamSpec         *pspec,
@@ -321,9 +341,7 @@ power_save_mode_changed (MetaMonitorManager *manager,
 {
   MetaMonitorManagerPrivate *priv =
     meta_monitor_manager_get_instance_private (manager);
-  MetaMonitorManagerClass *klass;
   int mode = meta_dbus_display_config_get_power_save_mode (manager->display_config);
-  MetaPowerSaveChangeReason reason;
 
   if (mode == META_POWER_SAVE_UNSUPPORTED)
     return;
@@ -335,12 +353,7 @@ power_save_mode_changed (MetaMonitorManager *manager,
       return;
     }
 
-  klass = META_MONITOR_MANAGER_GET_CLASS (manager);
-  if (klass->set_power_save_mode)
-    klass->set_power_save_mode (manager, mode);
-
-  reason = META_POWER_SAVE_CHANGE_REASON_MODE_CHANGE;
-  meta_monitor_manager_power_save_mode_changed (manager, mode, reason);
+  meta_monitor_manager_set_power_save_mode (manager, mode);
 }
 
 void
@@ -1371,6 +1384,14 @@ on_started (MetaContext        *context,
 }
 
 static void
+on_backlights_changed (MetaUdev           *udev,
+                       gpointer            device,
+                       MetaMonitorManager *manager)
+{
+  meta_monitor_manager_notify_monitors_changed (manager);
+}
+
+static void
 meta_monitor_manager_constructed (GObject *object)
 {
   MetaMonitorManager *manager = META_MONITOR_MANAGER (object);
@@ -1425,6 +1446,15 @@ meta_monitor_manager_constructed (GObject *object)
   g_signal_connect (backend, "prepare-shutdown",
                     G_CALLBACK (prepare_shutdown),
                     manager);
+
+  g_signal_connect_object (meta_backend_get_udev (backend),
+                           "backlight-added",
+                           G_CALLBACK (on_backlights_changed),
+                           manager, G_CONNECT_DEFAULT);
+  g_signal_connect_object (meta_backend_get_udev (backend),
+                           "backlight-removed",
+                           G_CALLBACK (on_backlights_changed),
+                           manager, G_CONNECT_DEFAULT);
 
   manager->current_switch_config = META_MONITOR_SWITCH_CONFIG_UNKNOWN;
 
