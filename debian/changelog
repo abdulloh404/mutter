@@ -1,29 +1,28 @@
-mutter (51.0-1) UNRELEASED; urgency=medium
+mutter (51.0-1) experimental; urgency=medium
 
   [ Jeremy Bícha ]
-  * Clean up after debhelper compat 14 and lintian 2.139.0
   * New upstream release
-
-  [ Simon McVittie ]
-  * Merge packaging from unstable
+  * Break gnome-shell versions lower than 51.0
+  * Update minimum gsettings-desktop-schemas and libwayland
+  * debian/*.symbols: Add new symbols
 
   [ Daniel van Vugt ]
   * New upstream release 51.rc
   * debian/control:
-    - Drop dependency on Glycin per release 51.rc
+    - Remove dependency on Glycin per release 51.rc
     - Bump libinput requirement to 1.31 per release 51.beta
-  * Refresh patches:
-    - workarounds/Mark-several-additional-tests-as-flaky.patch
-    - workarounds/tests-Install-stacking-tests-into-a-subdirectory.patch
   * Update symbols for 51.rc:
     - debian/libmutter-51-0.symbols
     - debian/libmutter-test-51.symbols
-  * Update breaks for libmutter-51-0 and gir1.2-mutter-51
-  * Drop debian/mutter-common.gsettings-override because "experimental-features"
-    doesn't exist anymore since 51.beta, and the features we overrode have not
-    been experimental since 50.0. (LP: #2166433)
+  * Remove debian/mutter-common.gsettings-override because
+    "experimental-features" doesn't exist anymore since 51.beta,
+    and the features we overrode have not been experimental since 50.0.
+    (LP: #2166433)
 
- -- Jeremy Bícha <jbicha@ubuntu.com>  Tue, 15 Sep 2026 05:11:33 +0200
+  [ Simon McVittie ]
+  * Merge packaging from unstable
+
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Tue, 15 Sep 2026 05:45:07 +0200
 
 mutter (51~beta-1) experimental; urgency=medium
 
