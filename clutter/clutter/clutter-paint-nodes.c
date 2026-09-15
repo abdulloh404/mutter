@@ -27,6 +27,8 @@
 
 #include "clutter/clutter-paint-node-private.h"
 
+#include <math.h>
+
 #include "cogl/cogl.h"
 #include "clutter/clutter-actor-private.h"
 #include "clutter/clutter-blur-private.h"
@@ -1361,6 +1363,8 @@ struct _ClutterBlurNode
 
   ClutterBlur *blur;
   CoglFramebuffer *source_framebuffer;
+  CoglFramebuffer *capture_framebuffer;
+  CoglPipeline *capture_pipeline;
   int source_x;
   int source_y;
   int source_width;
@@ -1369,14 +1373,48 @@ struct _ClutterBlurNode
 
 G_DEFINE_TYPE (ClutterBlurNode, clutter_blur_node, CLUTTER_TYPE_LAYER_NODE)
 
+static gboolean
+create_blur_capture_render_objects (ClutterBlurNode *blur_node,
+                                    unsigned int     width,
+                                    unsigned int     height)
+{
+  CoglContext *cogl_context =
+    cogl_framebuffer_get_context (blur_node->source_framebuffer);
+  g_autoptr (CoglTexture) texture = NULL;
+  g_autoptr (CoglOffscreen) offscreen = NULL;
+  g_autoptr (GError) error = NULL;
+
+  texture = cogl_texture_2d_new_with_size (cogl_context, width, height);
+
+  offscreen = cogl_offscreen_new_with_texture (texture);
+  if (!cogl_framebuffer_allocate (COGL_FRAMEBUFFER (offscreen), &error))
+    {
+      g_warning ("Unable to allocate blur capture offscreen: %s",
+                 error->message);
+      return FALSE;
+    }
+
+  blur_node->capture_pipeline = cogl_pipeline_copy (default_texture_pipeline);
+  cogl_pipeline_set_layer_filters (blur_node->capture_pipeline, 0,
+                                   COGL_PIPELINE_FILTER_LINEAR,
+                                   COGL_PIPELINE_FILTER_LINEAR);
+  cogl_pipeline_set_layer_texture (blur_node->capture_pipeline, 0, texture);
+
+  blur_node->capture_framebuffer =
+    COGL_FRAMEBUFFER (g_steal_pointer (&offscreen));
+
+  return TRUE;
+}
+
 static const char *blur_framebuffer_effect_declarations =
   "uniform float blur_framebuffer_saturation;                               \n"
   "uniform float blur_framebuffer_noise;                                    \n"
+  "uniform vec2 blur_framebuffer_noise_size;                                \n"
   "                                                                          \n"
   "float blur_framebuffer_random_noise (vec2 position)                       \n"
   "{                                                                         \n"
-  "  return fract (sin (dot (position, vec2 (12.9898, 78.233))) *           \n"
-  "                43758.5453);                                             \n"
+  "  return fract (52.9829189 * fract (dot (position,                       \n"
+  "                                         vec2 (0.06711056, 0.00583715))));\n"
   "}                                                                         \n";
 
 static const char *blur_framebuffer_effect_source =
@@ -1384,11 +1422,18 @@ static const char *blur_framebuffer_effect_source =
   "    {                                                                     \n"
   "      vec3 color = cogl_color_out.rgb / cogl_color_out.a;                 \n"
   "      float luma = dot (color, vec3 (0.299, 0.587, 0.114));               \n"
-  "      float grain =                                                     \n"
-  "        blur_framebuffer_random_noise (floor (gl_FragCoord.xy)) - 0.5;   \n"
   "                                                                          \n"
   "      color = mix (vec3 (luma), color, blur_framebuffer_saturation);      \n"
-  "      color += vec3 (grain * blur_framebuffer_noise);                     \n"
+  "      if (blur_framebuffer_noise > 0.0)                                   \n"
+  "        {                                                                 \n"
+  "          vec2 grain_coord =                                              \n"
+  "            floor (cogl_tex_coord0_in.st * blur_framebuffer_noise_size);  \n"
+  "          float uniform_noise =                                           \n"
+  "            2.0 * blur_framebuffer_random_noise (grain_coord) - 1.0;      \n"
+  "          float grain = 0.5 * sign (uniform_noise) *                      \n"
+  "            (1.0 - sqrt (1.0 - abs (uniform_noise)));                     \n"
+  "          color += vec3 (grain * blur_framebuffer_noise);                 \n"
+  "        }                                                                 \n"
   "      color = clamp (color, vec3 (0.0), vec3 (1.0));                      \n"
   "                                                                          \n"
   "      cogl_color_out.rgb = color * cogl_color_out.a;                      \n"
@@ -1397,11 +1442,14 @@ static const char *blur_framebuffer_effect_source =
 static void
 add_blur_framebuffer_effect (CoglPipeline *pipeline,
                              float         saturation,
-                             float         noise)
+                             float         noise,
+                             float         noise_width,
+                             float         noise_height)
 {
   CoglSnippet *snippet;
   int saturation_uniform;
   int noise_uniform;
+  int noise_size_uniform;
 
   if (saturation == 1.0f && noise == 0.0f)
     return;
@@ -1422,6 +1470,19 @@ add_blur_framebuffer_effect (CoglPipeline *pipeline,
     cogl_pipeline_get_uniform_location (pipeline, "blur_framebuffer_noise");
   if (noise_uniform > -1)
     cogl_pipeline_set_uniform_1f (pipeline, noise_uniform, noise);
+
+  noise_size_uniform =
+    cogl_pipeline_get_uniform_location (pipeline,
+                                        "blur_framebuffer_noise_size");
+  if (noise_size_uniform > -1)
+    {
+      float noise_size[2] = { noise_width, noise_height };
+
+      cogl_pipeline_set_uniform_float (pipeline,
+                                       noise_size_uniform,
+                                       2, 1,
+                                       noise_size);
+    }
 }
 
 static void
@@ -1436,11 +1497,16 @@ clutter_blur_node_post_draw (ClutterPaintNode    *node,
   if (blur_node->source_framebuffer)
     {
       ClutterLayerNode *layer_node = CLUTTER_LAYER_NODE (node);
+      CoglFramebuffer *capture_target;
       g_autoptr (GError) error = NULL;
+
+      capture_target = blur_node->capture_framebuffer
+        ? blur_node->capture_framebuffer
+        : layer_node->offscreen;
 
       should_blur =
         cogl_framebuffer_blit (blur_node->source_framebuffer,
-                               layer_node->offscreen,
+                               capture_target,
                                blur_node->source_x,
                                blur_node->source_y,
                                0,
@@ -1449,8 +1515,30 @@ clutter_blur_node_post_draw (ClutterPaintNode    *node,
                                blur_node->source_height,
                                &error);
       if (!should_blur)
-        g_warning ("Failed to capture blur node framebuffer: %s",
-                   error->message);
+        {
+          g_warning ("Failed to capture blur node framebuffer: %s",
+                     error->message);
+        }
+      else if (blur_node->capture_framebuffer)
+        {
+          CoglColor transparent;
+          float dst_width;
+          float dst_height;
+
+          dst_width = cogl_framebuffer_get_width (layer_node->offscreen);
+          dst_height = cogl_framebuffer_get_height (layer_node->offscreen);
+
+          cogl_color_init_from_4f (&transparent, 0.0, 0.0, 0.0, 0.0);
+          cogl_framebuffer_clear (layer_node->offscreen,
+                                  COGL_BUFFER_BIT_COLOR,
+                                  &transparent);
+          cogl_framebuffer_draw_textured_rectangle (layer_node->offscreen,
+                                                    blur_node->capture_pipeline,
+                                                    0.0, 0.0,
+                                                    dst_width, dst_height,
+                                                    0.0, 0.0,
+                                                    1.0, 1.0);
+        }
     }
 
   if (should_blur)
@@ -1466,6 +1554,8 @@ clutter_blur_node_finalize (ClutterPaintNode *node)
 
   g_clear_pointer (&blur_node->blur, clutter_blur_free);
   g_clear_object (&blur_node->source_framebuffer);
+  g_clear_object (&blur_node->capture_framebuffer);
+  g_clear_object (&blur_node->capture_pipeline);
 
   CLUTTER_PAINT_NODE_CLASS (clutter_blur_node_parent_class)->finalize (node);
 }
@@ -1594,6 +1684,10 @@ clutter_blur_node_new_from_framebuffer (CoglFramebuffer *framebuffer,
   ClutterLayerNode *layer_node;
   CoglColor color;
   float opacity_f;
+  float downscale_factor;
+  unsigned int scaled_width;
+  unsigned int scaled_height;
+  float scaled_radius;
 
   g_return_val_if_fail (COGL_IS_FRAMEBUFFER (framebuffer), NULL);
   g_return_val_if_fail (width > 0, NULL);
@@ -1602,7 +1696,13 @@ clutter_blur_node_new_from_framebuffer (CoglFramebuffer *framebuffer,
   g_return_val_if_fail (saturation >= 0.0, NULL);
   g_return_val_if_fail (noise >= 0.0, NULL);
 
-  node = clutter_blur_node_new (width, height, radius);
+  downscale_factor =
+    clutter_blur_calculate_downscale_factor (width, height, radius);
+  scaled_width = MAX (1u, (unsigned int) floorf (width / downscale_factor));
+  scaled_height = MAX (1u, (unsigned int) floorf (height / downscale_factor));
+  scaled_radius = radius / downscale_factor;
+
+  node = clutter_blur_node_new (scaled_width, scaled_height, scaled_radius);
   if (!node)
     return NULL;
 
@@ -1613,9 +1713,23 @@ clutter_blur_node_new_from_framebuffer (CoglFramebuffer *framebuffer,
   blur_node->source_width = width;
   blur_node->source_height = height;
 
+  if (downscale_factor > 1.0f)
+    {
+      if (!create_blur_capture_render_objects (blur_node, width, height))
+        {
+          clutter_paint_node_unref (node);
+          return NULL;
+        }
+    }
+
   layer_node = CLUTTER_LAYER_NODE (blur_node);
   layer_node->skip_color_state_transform = TRUE;
-  add_blur_framebuffer_effect (layer_node->pipeline, saturation, noise);
+
+  add_blur_framebuffer_effect (layer_node->pipeline,
+                               saturation,
+                               noise,
+                               width,
+                               height);
 
   opacity_f = opacity / 255.0f;
   cogl_color_init_from_4f (&color, opacity_f, opacity_f, opacity_f, opacity_f);
