@@ -493,6 +493,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_monitor_manager_get_monitors@Base 43.0
  meta_monitor_manager_get_num_logical_monitors@Base 43.0
  meta_monitor_manager_get_panel_orientation_managed@Base 43.0
+ meta_monitor_manager_get_power_save_mode@Base 51.0
  meta_monitor_manager_get_primary_logical_monitor@Base 43.0
  meta_monitor_manager_get_switch_config@Base 43.0
  meta_monitor_manager_get_type@Base 43.0
@@ -503,6 +504,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_monitor_manager_rebuild@Base 43.0
  meta_monitor_manager_reconfigure@Base 43.0
  meta_monitor_manager_reload@Base 43.0
+ meta_monitor_manager_set_power_save_mode@Base 51.0
  meta_monitor_manager_switch_config@Base 43.0
  meta_monitor_manager_update_logical_state@Base 43.0
  meta_monitor_mode_foreach_crtc@Base 43.0
@@ -517,6 +519,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_monitor_mode_should_be_advertised@Base 43.0
  meta_monitor_mode_spec_has_similar_size@Base 43.0
  meta_monitor_set_current_mode@Base 43.0
+ meta_monitor_set_gamma_lut@Base 51.0
  meta_monitor_spec_clone@Base 43.0
  meta_monitor_spec_compare@Base 43.0
  meta_monitor_spec_equals@Base 43.0
@@ -833,6 +836,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_window_client_type_get_type@Base 43.0
  meta_window_config_get_is_fullscreen@Base 48.0
  meta_window_config_get_is_initial@Base 48.0
+ meta_window_config_get_maximize_flags@Base 51.0
  meta_window_config_get_position@Base 48.0
  meta_window_config_get_rect@Base 48.0
  meta_window_config_get_size@Base 48.0
@@ -840,6 +844,7 @@ libmutter-51.so.0 libmutter-51-0 #MINVER#
  meta_window_config_is_any_maximized@Base 51~rc
  meta_window_config_new@Base 48.0
  meta_window_config_set_is_fullscreen@Base 48.0
+ meta_window_config_set_maximize_flags@Base 51.0
  meta_window_config_set_position@Base 48.0
  meta_window_config_set_rect@Base 48.0
  meta_window_config_set_size@Base 48.0
@@ -1081,6 +1086,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_actor_destroy@Base 43.0
  clutter_actor_destroy_all_children@Base 43.0
  clutter_actor_event@Base 43.0
+ clutter_actor_foreach_mapped_clone@Base 51.0
  clutter_actor_get_abs_allocation_vertices@Base 43.0
  clutter_actor_get_accessible@Base 43.0
  clutter_actor_get_accessible_name@Base 47.0
@@ -1108,6 +1114,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_actor_get_easing_duration@Base 43.0
  clutter_actor_get_easing_mode@Base 43.0
  clutter_actor_get_effect@Base 43.0
+ clutter_actor_get_effective_eye_transformation_matrix@Base 51.0
  clutter_actor_get_effects@Base 43.0
  clutter_actor_get_first_child@Base 43.0
  clutter_actor_get_fixed_position@Base 43.0
@@ -1182,6 +1189,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_actor_insert_child_above@Base 43.0
  clutter_actor_insert_child_at_index@Base 43.0
  clutter_actor_insert_child_below@Base 43.0
+ clutter_actor_invalidate_paint_cache@Base 51.0
  clutter_actor_invalidate_paint_volume@Base 43.0
  clutter_actor_invalidate_transform@Base 43.0
  clutter_actor_is_effectively_on_stage_view@Base 43.0
@@ -1388,6 +1396,7 @@ libmutter-clutter-51.so.0 libmutter-51-0 #MINVER#
  clutter_clip_node_get_type@Base 43.0
  clutter_clip_node_new@Base 43.0
  clutter_clone_get_source@Base 43.0
+ clutter_clone_get_source_transform@Base 51.0
  clutter_clone_get_type@Base 43.0
  clutter_clone_new@Base 43.0
  clutter_clone_set_source@Base 43.0
