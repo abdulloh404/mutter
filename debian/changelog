@@ -1,7 +1,8 @@
-mutter (51~rc-1) UNRELEASED; urgency=medium
+mutter (51.0-1) UNRELEASED; urgency=medium
 
   [ Jeremy Bícha ]
   * Clean up after debhelper compat 14 and lintian 2.139.0
+  * New upstream release
 
   [ Simon McVittie ]
   * Merge packaging from unstable
@@ -22,7 +23,7 @@ mutter (51~rc-1) UNRELEASED; urgency=medium
     doesn't exist anymore since 51.beta, and the features we overrode have not
     been experimental since 50.0. (LP: #2166433)
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Thu, 03 Sep 2026 15:58:54 +0800
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Tue, 15 Sep 2026 05:11:33 +0200
 
 mutter (51~beta-1) experimental; urgency=medium
 
