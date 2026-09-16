@@ -201,21 +201,17 @@ struct gbm_device *
 meta_gbm_device_from_gpu (MetaGpuKms *gpu_kms)
 {
   MetaRendererNative *renderer_native = meta_renderer_native_from_gpu (gpu_kms);
-  MetaRendererNativeGpuData *renderer_gpu_data;
+  MetaRendererNativeGpuData *renderer_gpu_data =
+    meta_renderer_native_get_gpu_data (renderer_native, gpu_kms);
   MetaRenderDevice *render_device;
   MetaRenderDeviceGbm *render_device_gbm;
   g_autoptr (GError) error = NULL;
 
-  if (!meta_renderer_native_ensure_gpu_data (renderer_native, gpu_kms, &error))
-    {
-      g_warning ("meta_gbm_device_from_gpu: could not create gpu_data for gpu %s: %s",
-                 meta_gpu_kms_get_file_path (gpu_kms), error->message);
-      return NULL;
-    }
-
   renderer_gpu_data = meta_renderer_native_get_gpu_data (renderer_native,
                                                          gpu_kms);
-  g_assert (renderer_gpu_data);
+  if (!renderer_gpu_data)
+    return NULL;
+
   render_device = renderer_gpu_data->render_device;
 
   if (!META_IS_RENDER_DEVICE_GBM (render_device))
@@ -1655,11 +1651,17 @@ meta_renderer_native_create_view (MetaRenderer        *renderer,
 }
 
 static void
-detach_onscreens (MetaRenderer *renderer)
+maybe_detach_onscreens (MetaRenderer *renderer)
 {
   MetaRendererNative *renderer_native = META_RENDERER_NATIVE (renderer);
+  MetaBackend *backend = meta_renderer_get_backend (renderer);
+  MetaMonitorManager *monitor_manager =
+    meta_backend_get_monitor_manager (backend);
+  MetaPowerSave power_save_mode;
   GList *views;
   GList *l;
+
+  power_save_mode = meta_monitor_manager_get_power_save_mode (monitor_manager);
 
   views = meta_renderer_get_views (renderer);
   for (l = views; l; l = l->next)
@@ -1667,12 +1669,17 @@ detach_onscreens (MetaRenderer *renderer)
       ClutterStageView *stage_view = l->data;
       CoglFramebuffer *onscreen = clutter_stage_view_get_onscreen (stage_view);
 
-      if (META_IS_ONSCREEN_NATIVE (onscreen))
-        meta_onscreen_native_detach (META_ONSCREEN_NATIVE (onscreen));
+      if (!META_IS_ONSCREEN_NATIVE (onscreen))
+        continue;
 
-      renderer_native->detached_onscreens =
-        g_list_prepend (renderer_native->detached_onscreens,
-                        g_object_ref (onscreen));
+      meta_onscreen_native_detach (META_ONSCREEN_NATIVE (onscreen));
+
+      if (power_save_mode == META_POWER_SAVE_ON)
+        {
+          renderer_native->detached_onscreens =
+            g_list_prepend (renderer_native->detached_onscreens,
+                            g_object_ref (onscreen));
+        }
     }
 }
 
@@ -1710,7 +1717,7 @@ meta_renderer_native_rebuild_views (MetaRenderer *renderer)
   meta_kms_discard_pending_page_flips (kms);
   g_hash_table_remove_all (renderer_native->mode_set_updates);
 
-  detach_onscreens (renderer);
+  maybe_detach_onscreens (renderer);
 
   parent_renderer_class->rebuild_views (renderer);
 
@@ -2299,9 +2306,14 @@ on_power_save_mode_changed (MetaMonitorManager        *monitor_manager,
   power_save_mode = meta_monitor_manager_get_power_save_mode (monitor_manager);
   if (power_save_mode == META_POWER_SAVE_ON &&
       reason == META_POWER_SAVE_CHANGE_REASON_MODE_CHANGE)
-    meta_renderer_native_queue_modes_reset (renderer_native);
+    {
+      meta_renderer_native_queue_modes_reset (renderer_native);
+    }
   else
-    meta_kms_discard_pending_page_flips (kms);
+    {
+      clear_detached_onscreens (renderer_native);
+      meta_kms_discard_pending_page_flips (kms);
+    }
 }
 
 void
