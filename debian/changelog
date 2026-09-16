@@ -1,3 +1,10 @@
+mutter (51.0-1ubuntu2) stonking; urgency=medium
+
+  * Add patch: ubuntu/Revert-onscreen-native-Remove-superseded_frame.patch
+    to restore support for frame throttling while the display is off.
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 16 Sep 2026 15:37:58 +0800
+
 mutter (51.0-1ubuntu1) stonking; urgency=medium
 
   * Merge with Debian version 51.0-1 (LP: #2166855, LP: #2167374)

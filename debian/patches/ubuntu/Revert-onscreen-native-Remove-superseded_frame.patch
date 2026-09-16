@@ -1,0 +1,96 @@
+From: Daniel van Vugt <daniel.van.vugt@canonical.com>
+Date: Fri, 11 Sep 2026 13:48:44 +0800
+Subject: Revert "onscreen/native: Remove superseded_frame"
+
+This reverts commit ed6f132bf48466a52207175e910bc6c95c8e8517 to restore
+support for frame throttling while the display is off.
+
+Also:
+ * Resolve conflicts with changes that came after that commit.
+ * Rename `superseded_frame` to `power_save_frame`.
+
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/work_items/5041
+Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5318
+---
+ src/backends/native/meta-onscreen-native.c | 33 ++++++++++++++++++++++++++----
+ 1 file changed, 29 insertions(+), 4 deletions(-)
+
+diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
+index 1e35a03..c762f1c 100644
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -138,6 +138,7 @@ struct _MetaOnscreenNative
+    */
+   MetaDrmBuffer *presented_buffer;
+   ClutterFrame *posted_frame;
++  ClutterFrame *power_save_frame;
+   ClutterFrame *next_frame;
+   GSource *next_frame_ready_source;
+ 
+@@ -623,9 +624,28 @@ static const MetaKmsPageFlipListenerVtable page_flip_listener_vtable = {
+   .discarded = page_flip_feedback_discarded,
+ };
+ 
++static void
++clear_power_save_frame (CoglOnscreen *onscreen)
++{
++  CoglFrameInfo *frame_info;
++  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
++
++  if (onscreen_native->power_save_frame == NULL)
++    return;
++
++  frame_info =
++    clutter_frame_get_cogl_frame_info (onscreen_native->power_save_frame);
++  frame_info->flags |= COGL_FRAME_INFO_FLAG_SYMBOLIC;
++  notify_frame_info_complete (frame_info);
++
++  g_clear_pointer (&onscreen_native->power_save_frame, clutter_frame_unref);
++}
++
+ void
+ meta_onscreen_native_dummy_power_save_page_flip (CoglOnscreen *onscreen)
+ {
++  clear_power_save_frame (onscreen);
++
+   /* If the monitor woke up in the 100ms between this callback being queued
+    * and dispatched, and the shell is fully idle (has nothing more to swap)
+    * then we just woke to an indefinitely black screen. The only saving grace
+@@ -1943,6 +1963,11 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
+   frame_native = meta_frame_native_from_frame (frame);
+   region = meta_frame_native_get_damage (frame_native);
+ 
++  clear_power_save_frame (onscreen);
++
++  if (meta_kms_is_shutting_down (kms))
++    goto post_failed;
++
+   is_direct_scanout = meta_frame_native_get_scanout (frame_native) != NULL;
+   is_swap_buffers = region != NULL;
+ 
+@@ -2038,14 +2063,12 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
+           onscreen_native->gbm.bos[2].age = 0;
+         }
+ 
++      onscreen_native->power_save_frame = g_steal_pointer (&frame);
+       meta_renderer_native_queue_power_save_page_flip (renderer_native,
+                                                        onscreen);
++      return;
+     }
+ 
+-  if (power_save_mode != META_POWER_SAVE_ON ||
+-      meta_kms_is_shutting_down (kms))
+-    goto post_failed;
+-
+   kms_crtc = meta_crtc_kms_get_kms_crtc (META_CRTC_KMS (onscreen_native->crtc));
+   kms_device = meta_kms_crtc_get_device (kms_crtc);
+   kms_update = meta_frame_native_ensure_kms_update (frame_native,
+@@ -2644,6 +2667,8 @@ meta_onscreen_native_discard_pending_swaps (CoglOnscreen *onscreen)
+   if (secondary_gpu_state)
+     g_clear_object (&secondary_gpu_state->source_framebuffer);
+ 
++  clear_power_save_frame (onscreen);
++
+   render_source_remove_frame (onscreen_native->render_source,
+                               onscreen_native->next_frame);
+   g_clear_pointer (&onscreen_native->next_frame_ready_source, g_source_destroy);
