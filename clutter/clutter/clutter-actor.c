@@ -3180,24 +3180,57 @@ _clutter_actor_paint_cull_result (ClutterActor      *self,
                                            node);
 }
 
-static int clone_paint_level = 0;
-
 void
-_clutter_actor_push_clone_paint (void)
+clutter_actor_get_effective_eye_transformation_matrix (ClutterActor        *self,
+                                                       ClutterPaintContext *paint_context,
+                                                       graphene_matrix_t   *transform)
 {
-  clone_paint_level++;
-}
+  const GList *clone_stack;
+  graphene_matrix_t self_to_current;
+  graphene_matrix_t current_to_eye;
+  ClutterActor *current_actor;
 
-void
-_clutter_actor_pop_clone_paint (void)
-{
-  clone_paint_level--;
-}
+  g_return_if_fail (CLUTTER_IS_ACTOR (self));
+  g_return_if_fail (paint_context != NULL);
+  g_return_if_fail (transform != NULL);
 
-static gboolean
-in_clone_paint (void)
-{
-  return clone_paint_level > 0;
+  clone_stack = clutter_paint_context_get_clone_stack (paint_context);
+  if (!clone_stack || !clutter_actor_is_in_clone_paint (self))
+    {
+      clutter_actor_get_relative_transformation_matrix (self, NULL, transform);
+      return;
+    }
+
+  graphene_matrix_init_identity (&self_to_current);
+  current_actor = self;
+
+  for (const GList *l = clone_stack; l; l = l->next)
+    {
+      ClutterClone *clone = CLUTTER_CLONE (l->data);
+      ClutterActor *source = clutter_clone_get_source (clone);
+      graphene_matrix_t current_to_source;
+      graphene_matrix_t source_to_clone;
+      graphene_matrix_t current_to_clone;
+      graphene_matrix_t self_to_clone;
+
+      clutter_actor_get_relative_transformation_matrix (current_actor,
+                                                        source,
+                                                        &current_to_source);
+      clutter_clone_get_source_transform (clone, &source_to_clone);
+      graphene_matrix_multiply (&current_to_source,
+                                &source_to_clone,
+                                &current_to_clone);
+      graphene_matrix_multiply (&self_to_current,
+                                &current_to_clone,
+                                &self_to_clone);
+      self_to_current = self_to_clone;
+      current_actor = CLUTTER_ACTOR (clone);
+    }
+
+  clutter_actor_get_relative_transformation_matrix (current_actor,
+                                                    NULL,
+                                                    &current_to_eye);
+  graphene_matrix_multiply (&self_to_current, &current_to_eye, transform);
 }
 
 /* Returns TRUE if the actor can be ignored */
@@ -3640,7 +3673,8 @@ clutter_actor_paint (ClutterActor        *self,
   add_or_remove_flatten_effect (self);
 
   culling_inhibited = priv->inhibit_culling_counter > 0;
-  if (!culling_inhibited && !in_clone_paint ())
+  if (!culling_inhibited &&
+      !clutter_paint_context_is_in_clone_paint (paint_context))
     {
       gboolean success;
       gboolean should_cull_out = (clutter_paint_debug_flags &
@@ -5685,6 +5719,25 @@ clutter_actor_real_get_cursor_for_sprite (ClutterActor  *self,
   return clutter_backend_get_cursor (backend, priv->cursor_type);
 }
 
+static gboolean
+has_binding_pools (ClutterActor *actor)
+{
+  GType type;
+
+  type = G_OBJECT_TYPE (actor);
+  g_assert (g_type_is_a (type, CLUTTER_TYPE_ACTOR));
+
+  while (type != CLUTTER_TYPE_ACTOR)
+    {
+      if (clutter_binding_pool_find (g_type_name (type)))
+        return TRUE;
+
+      type = g_type_parent (type);
+    }
+
+  return FALSE;
+}
+
 static GObject *
 clutter_actor_constructor (GType gtype,
                            guint n_props,
@@ -5721,6 +5774,19 @@ clutter_actor_constructor (GType gtype,
 
   if (!self->priv->color_state)
     clutter_actor_unset_color_state (self);
+
+  if (has_binding_pools (self))
+    {
+      ClutterKeyController *key_controller;
+
+      key_controller =
+        CLUTTER_KEY_CONTROLLER (clutter_key_controller_new (NULL));
+      clutter_key_controller_set_trigger_keybindings (key_controller, TRUE);
+
+      clutter_actor_add_action_with_name (self,
+                                          "Clutter shortcuts key controller",
+                                          CLUTTER_ACTION (key_controller));
+    }
 
   return retval;
 }
@@ -18276,6 +18342,79 @@ clutter_actor_has_mapped_clones (ClutterActor *self)
     }
 
   return FALSE;
+}
+
+void
+clutter_actor_foreach_mapped_clone (ClutterActor          *self,
+                                    ClutterActorCloneFunc  callback,
+                                    gpointer               user_data)
+{
+  ClutterActor *source;
+
+  g_return_if_fail (CLUTTER_IS_ACTOR (self));
+  g_return_if_fail (callback != NULL);
+
+  if (self->priv->in_cloned_branch == 0)
+    return;
+
+  for (source = self; source; source = source->priv->parent)
+    {
+      if (source->priv->clones)
+        {
+          GHashTableIter iter;
+          gpointer key;
+
+          g_hash_table_iter_init (&iter, source->priv->clones);
+          while (g_hash_table_iter_next (&iter, &key, NULL))
+            {
+              ClutterActor *clone = key;
+
+              if (clutter_actor_is_mapped (clone))
+                callback (source, clone, user_data);
+            }
+        }
+
+      if (!clutter_actor_is_visible (source))
+        return;
+    }
+}
+
+static void
+clutter_actor_invalidate_paint_cache_internal (ClutterActor *self)
+{
+  ClutterActorPrivate *priv = self->priv;
+
+  if (CLUTTER_ACTOR_IN_DESTRUCTION (self))
+    return;
+
+  priv->is_dirty = TRUE;
+  priv->effect_to_redraw = NULL;
+
+  if (priv->clones)
+    {
+      GHashTableIter iter;
+      gpointer key;
+
+      g_hash_table_iter_init (&iter, priv->clones);
+      while (g_hash_table_iter_next (&iter, &key, NULL))
+        {
+          ClutterActor *clone = key;
+
+          if (clutter_actor_is_mapped (clone))
+            clutter_actor_invalidate_paint_cache_internal (clone);
+        }
+    }
+
+  if (clutter_actor_is_visible (self) && priv->parent)
+    clutter_actor_invalidate_paint_cache_internal (priv->parent);
+}
+
+void
+clutter_actor_invalidate_paint_cache (ClutterActor *self)
+{
+  g_return_if_fail (CLUTTER_IS_ACTOR (self));
+
+  clutter_actor_invalidate_paint_cache_internal (self);
 }
 
 static void

@@ -41,6 +41,8 @@ struct _ClutterPaintContext
   GList *color_states;
 
   ClutterColorState *framebuffer_color_state;
+
+  GQueue clone_stack;
 };
 
 G_DEFINE_BOXED_TYPE (ClutterPaintContext, clutter_paint_context,
@@ -314,4 +316,31 @@ clutter_paint_context_get_color_state (ClutterPaintContext *paint_context)
   g_return_val_if_fail (paint_context->color_states, NULL);
 
   return CLUTTER_COLOR_STATE (paint_context->color_states->data);
+}
+
+void
+clutter_paint_context_push_clone_paint (ClutterPaintContext *paint_context,
+                                        GList               *clone_link)
+{
+  g_queue_push_head_link (&paint_context->clone_stack, clone_link);
+}
+
+void
+clutter_paint_context_pop_clone_paint (ClutterPaintContext *paint_context)
+{
+  g_return_if_fail (!g_queue_is_empty (&paint_context->clone_stack));
+
+  g_queue_pop_head_link (&paint_context->clone_stack);
+}
+
+gboolean
+clutter_paint_context_is_in_clone_paint (ClutterPaintContext *paint_context)
+{
+  return !g_queue_is_empty (&paint_context->clone_stack);
+}
+
+const GList *
+clutter_paint_context_get_clone_stack (ClutterPaintContext *paint_context)
+{
+  return paint_context->clone_stack.head;
 }

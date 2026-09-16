@@ -27,6 +27,7 @@ libmutter-test-51.so libmutter-test-51 #MINVER#
  meta_crtc_test_get_type@Base 41.0
  meta_crtc_test_peek_ctm@Base 51~rc
  meta_fake_hotplug@Base 50.2
+ meta_find_client_window@Base 51.0
  meta_find_window_from_title@Base 42~beta
  meta_flush_input@Base 44~beta
  meta_get_current_cursor@Base 50~
@@ -71,6 +72,7 @@ libmutter-test-51.so libmutter-test-51 #MINVER#
  meta_test_shell_disable_animations@Base 47.4
  meta_test_shell_get_type@Base 44.3-4~
  meta_test_shell_set_background_color@Base 47.4
+ meta_wait_for_client_window@Base 51.0
  meta_wait_for_cursor_change@Base 50~
  meta_wait_for_effects@Base 49~rc
  meta_wait_for_monitors_changed@Base 46~beta
