@@ -1,12 +1,12 @@
-mutter (51.0-1ubuntu1) UNRELEASED; urgency=medium
+mutter (51.0-1ubuntu1) stonking; urgency=medium
 
-  * Merge with Debian version 51.0-1
+  * Merge with Debian version 51.0-1 (LP: #2166855, LP: #2167374)
   * Refresh debian/patches/ubuntu:
     - clutter-text-Add-a-new-ellipsize-line-property.patch
     - window-Add-ability-to-override-the-edge-constraints.patch
     - window-Use-snapd-socket-to-get-the-application-ID.patch
 
- -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 16 Sep 2026 14:37:30 +0800
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 16 Sep 2026 14:46:43 +0800
 
 mutter (51.0-1) experimental; urgency=medium
 
