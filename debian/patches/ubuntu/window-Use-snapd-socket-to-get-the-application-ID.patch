@@ -42,7 +42,7 @@ index 5e7e09b..157177a 100644
  #mesondefine HAVE_SOUND_PLAYER
  
 diff --git a/meson.build b/meson.build
-index 664457f..88402ce 100644
+index cdd13b6..ff84869 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -254,6 +254,15 @@ if not have_gles2
@@ -146,7 +146,7 @@ index 45b860e..ab8e3bf 100644
    meta_clipboard_manager_shutdown (display);
    g_clear_object (&display->selection);
 diff --git a/src/core/window.c b/src/core/window.c
-index ae77d8a..837d3a6 100644
+index f0404b3..951496a 100644
 --- a/src/core/window.c
 +++ b/src/core/window.c
 @@ -65,6 +65,11 @@
