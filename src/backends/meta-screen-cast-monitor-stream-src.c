@@ -223,14 +223,12 @@ before_stage_painted (MetaStage        *stage,
   MetaScreenCastMonitorStreamSrc *monitor_src =
     META_SCREEN_CAST_MONITOR_STREAM_SRC (user_data);
   MetaScreenCastStreamSrc *src = META_SCREEN_CAST_STREAM_SRC (monitor_src);
-  MetaScreenCastPaintPhase paint_phase;
   MetaScreenCastRecordFlag flags;
+  MetaScreenCastRecordResult record_result =
+    META_SCREEN_CAST_RECORD_RESULT_RECORDED_NOTHING;
   int64_t presentation_time_us;
 
   if (monitor_src->maybe_record_idle_id)
-    return;
-
-  if (!meta_screen_cast_stream_src_uses_dma_bufs (src))
     return;
 
   if (!clutter_stage_view_peek_scanout (view))
@@ -241,12 +239,27 @@ before_stage_painted (MetaStage        *stage,
     presentation_time_us = g_get_monotonic_time ();
 
   flags = META_SCREEN_CAST_RECORD_FLAG_NONE;
-  paint_phase = META_SCREEN_CAST_PAINT_PHASE_PRE_PAINT;
-  meta_screen_cast_stream_src_maybe_record_frame_with_timestamp (src,
-                                                                 flags,
-                                                                 paint_phase,
-                                                                 redraw_clip,
-                                                                 presentation_time_us);
+
+  if (meta_screen_cast_stream_src_uses_dma_bufs (src))
+    {
+      MetaScreenCastPaintPhase paint_phase =
+        META_SCREEN_CAST_PAINT_PHASE_PRE_PAINT;
+
+      record_result =
+        meta_screen_cast_stream_src_maybe_record_frame_with_timestamp (src,
+                                                                       flags,
+                                                                       paint_phase,
+                                                                       redraw_clip,
+                                                                       presentation_time_us);
+    }
+
+  if (!(record_result & META_SCREEN_CAST_RECORD_RESULT_RECORDED_FRAME))
+    {
+      monitor_src->maybe_record_idle_id =
+        g_idle_add_once (maybe_record_frame_on_idle, src);
+      g_source_set_name_by_id (monitor_src->maybe_record_idle_id,
+                               "[mutter] maybe_record_frame_on_idle [monitor-source]");
+    }
 }
 
 static gboolean
@@ -635,7 +648,6 @@ ensure_blending_pipeline (MetaScreenCastMonitorStreamSrc  *monitor_src,
   ClutterEncodingRequiredFormat required_format;
   CoglPixelFormat formats[10];
   size_t n_formats = 0;
-  g_autoptr (CoglTexture) texture = NULL;
   g_autoptr (CoglOffscreen) offscreen = NULL;
   g_autoptr (CoglPipeline) pipeline = NULL;
 
@@ -680,11 +692,13 @@ ensure_blending_pipeline (MetaScreenCastMonitorStreamSrc  *monitor_src,
                                               pipeline,
                                               CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE);
 
-  g_set_object (&monitor_src->blending_pipeline, g_steal_pointer (&pipeline));
+  g_set_object (&monitor_src->blending_pipeline, pipeline);
   g_set_object (&monitor_src->blending_framebuffer,
-                COGL_FRAMEBUFFER (g_steal_pointer (&offscreen)));
+                COGL_FRAMEBUFFER (offscreen));
+
   *blending_pipeline = monitor_src->blending_pipeline;
   *blending_framebuffer = monitor_src->blending_framebuffer;
+
   return TRUE;
 }
 
@@ -814,7 +828,7 @@ stage_paint:
       MetaContext *context = meta_backend_get_context (backend);
       MetaDebugControl *debug_control = meta_context_get_debug_control (context);
       ClutterPaintFlag paint_flags = CLUTTER_PAINT_FLAG_CLEAR;
-      ClutterColorState *blending_color_state;
+      g_autoptr (ClutterColorState) blending_color_state = NULL;
       gboolean force_linear;
 
       switch (meta_screen_cast_stream_get_cursor_mode (stream))

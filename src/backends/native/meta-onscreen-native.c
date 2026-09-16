@@ -1962,8 +1962,11 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
 
           if (!meta_drm_buffer_ensure_fb_id (buffer, &error))
             {
+              MetaDeviceFile *device_file =
+                meta_drm_buffer_get_device_file (buffer);
+
               g_warning ("Failed to ensure KMS FB ID on %s: %s",
-                         meta_device_file_get_path (render_device_file),
+                         meta_device_file_get_path (device_file),
                          error->message);
               goto post_failed;
             }
@@ -2150,6 +2153,14 @@ meta_onscreen_native_is_buffer_scanout_compatible (CoglOnscreen *onscreen,
 
   result = meta_kms_feedback_get_result (kms_feedback);
   return result == META_KMS_FEEDBACK_PASSED;
+}
+
+gboolean
+meta_onscreen_native_supports_direct_scanout (CoglOnscreen *onscreen)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+
+  return !onscreen_native->secondary_gpu_state;
 }
 
 static void
@@ -3103,7 +3114,7 @@ create_secondary_gpu_buffer (CoglOnscreen        *onscreen,
   MetaKmsDeviceFlag kms_device_flags;
   MetaDrmBufferFlags drm_buffer_flags;
   struct gbm_bo *gbm_bo;
-  MetaDrmBufferGbm *buffer_gbm;
+  g_autoptr (MetaDrmBufferGbm) buffer_gbm = NULL;
   g_autoptr (GArray) modifiers = NULL;
 
   kms_modifiers_debug_env = g_getenv ("MUTTER_DEBUG_USE_KMS_MODIFIERS");
@@ -3152,9 +3163,17 @@ create_secondary_gpu_buffer (CoglOnscreen        *onscreen,
       gbm_bo_destroy (gbm_bo);
       g_prefix_error (error,
                       "meta_drm_buffer_gbm_new_take failed for secondary GPU: ");
+      return NULL;
     }
 
-  return buffer_gbm;
+  if (!meta_drm_buffer_ensure_fb_id (META_DRM_BUFFER (buffer_gbm), error))
+    {
+      g_prefix_error (error,
+                      "meta_drm_buffer_ensure_fb_id failed for secondary GPU: ");
+      return NULL;
+    }
+
+  return g_steal_pointer (&buffer_gbm);
 }
 
 static gboolean
