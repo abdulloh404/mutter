@@ -1,8 +1,10 @@
-mutter (50.5-1) UNRELEASED; urgency=medium
+mutter (50.5-1) unstable; urgency=medium
 
+  * Team upload
   * New upstream release
+  * d/libmutter-18-0.symbols: Update
 
- -- Simon McVittie <smcv@debian.org>  Wed, 16 Sep 2026 23:45:36 +0100
+ -- Simon McVittie <smcv@debian.org>  Thu, 17 Sep 2026 14:32:51 +0100
 
 mutter (50.4-1) unstable; urgency=medium
 
