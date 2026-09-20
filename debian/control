@@ -109,7 +109,7 @@ Architecture: linux-any
 Depends: adwaita-icon-theme,
          gnome-settings-daemon-common,
          gsettings-desktop-schemas (>= 51~rc),
-         mutter-common (>= 49.0),
+         mutter-common (>= ${source:Upstream-Version}),
 Provides: x-window-manager
 Suggests: gnome-control-center,
           xdg-user-dirs
@@ -186,8 +186,8 @@ Architecture: linux-any
 Multi-Arch: same
 Depends: adwaita-icon-theme,
          gsettings-desktop-schemas (>= 51~alpha),
-         mutter-common (>= 50~beta),
-         mutter-common-bin (>= 49.0),
+         mutter-common (>= ${source:Upstream-Version}),
+         mutter-common-bin (>= ${source:Upstream-Version}),
 Breaks: gnome-kiosk (<< 51.0~),
         gnome-shell (<< 51.0~),
         xwayland (<< 2:23.1.0),
