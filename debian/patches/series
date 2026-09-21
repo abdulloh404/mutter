@@ -64,3 +64,4 @@ compositor-Handle-skipped-transition-in-visual-bell.patch
 Backport-mutter-merge-request-3184-for-fixing-glxgears-fp.patch
 window-Replace-winsys_id-for-monitor-matching.patch
 output-kms-Filter-fallback-modes-by-panel-supported-refre.patch
+backends-native-Increase-fallback-mode-refresh-rate-toler.patch
