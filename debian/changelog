@@ -1,15 +1,23 @@
+mutter (46.2-1ubuntu0.24.04.18) noble; urgency=medium
+
+  [ Thomas Chen ]
+  * d/p/backends-native-Increase-fallback-mode-refresh-rate-toler.patch:
+    Update REFRESH_MATCH_TOLERANCE_HZ to 0.5 to include more valid modes that
+    are filtered out previously. (LP: #2163136)
+
+  [ Cyrus Lien ]
+  * Add Ubuntu workaround for KMS submission timing (LP: #2167418)
+
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Tue, 22 Sep 2026 14:05:50 +0800
+
 mutter (46.2-1ubuntu0.24.04.17) noble; urgency=medium
 
   [ Thomas Chen ]
   * d/p/output-kms-Filter-fallback-modes-by-panel-supported-refre.patch:
     Fix listing unsupported refresh rate for panels on Intel Platform.
     (LP: #2163136)
-  * d/p/backends-native-Increase-fallback-mode-refresh-rate-toler.patch:
-    Update REFRESH_MATCH_TOLERANCE_HZ to 0.5 to include more valid modes that
-    are filtered out previously.
-    (LP: #2163136)
 
- -- Thomas Chen <thomas.chen@canonical.com>  Mon, 07 Sep 2026 15:53:43 +0800
+ -- Daniel van Vugt <daniel.van.vugt@canonical.com>  Wed, 02 Sep 2026 16:54:02 +0800
 
 mutter (46.2-1ubuntu0.24.04.16) noble; urgency=medium
 
