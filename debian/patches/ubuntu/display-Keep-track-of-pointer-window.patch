@@ -1,0 +1,68 @@
+From: =?utf-8?q?Jonas_=C3=85dahl?= <jadahl@gmail.com>
+Date: Tue, 21 Apr 2026 10:38:59 +0200
+Subject: display: Keep track of pointer window
+
+This is the window that is under the pointer, which is tracked by
+updating it in response to meta_display_handle_window_enter(). It will
+be used for mouse position based focus tracking.
+
+Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5036
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/work_items/4479
+Bug-Ubuntu: https://launchpad.net/bugs/2166173
+---
+ src/core/display.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/src/core/display.c b/src/core/display.c
+index dd75585..ebe29fa 100644
+--- a/src/core/display.c
++++ b/src/core/display.c
+@@ -134,6 +134,9 @@ typedef struct _MetaDisplayPrivate
+ 
+   gboolean enable_input_capture;
+ 
++  MetaWindow *pointer_window;
++  gulong pointer_window_unmanaging_handler_id;
++
+   struct {
+     MetaWindow *window;
+     gulong unmanaging_handler_id;
+@@ -3573,6 +3576,18 @@ queue_pointer_rest_callback (MetaDisplay *display,
+                            "[mutter] focus_on_pointer_rest_callback");
+ }
+ 
++static void
++on_pointer_window_unmanaging (MetaWindow  *window,
++                              MetaDisplay *display)
++{
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++
++  g_clear_signal_handler (&priv->pointer_window_unmanaging_handler_id,
++                          priv->pointer_window);
++  priv->pointer_window_unmanaging_handler_id = 0;
++  priv->pointer_window = NULL;
++}
++
+ void
+ meta_display_handle_window_enter (MetaDisplay *display,
+                                   MetaWindow  *window,
+@@ -3580,6 +3595,19 @@ meta_display_handle_window_enter (MetaDisplay *display,
+                                   int          root_x,
+                                   int          root_y)
+ {
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++
++  g_clear_signal_handler (&priv->pointer_window_unmanaging_handler_id,
++                          priv->pointer_window);
++  priv->pointer_window = window;
++  if (window)
++    {
++      priv->pointer_window_unmanaging_handler_id =
++        g_signal_connect (window, "unmanaging",
++                          G_CALLBACK (on_pointer_window_unmanaging),
++                          display);
++    }
++
+   switch (meta_prefs_get_focus_mode ())
+     {
+     case G_DESKTOP_FOCUS_MODE_SLOPPY:

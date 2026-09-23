@@ -1,0 +1,357 @@
+From: =?utf-8?q?Jonas_=C3=85dahl?= <jadahl@gmail.com>
+Date: Tue, 21 Apr 2026 10:45:32 +0200
+Subject: display: Explicitly handle stickyness of mouse focus
+
+When using mouse/sloppy focus, the focus should stick to a window not
+under the pointer when activating using e.g. alt-tab, but this didn't
+work in GNOME Shell due to the alt-tab actor causing crossing events,
+effectively refocusing the window under the pointer when the alt-tab
+view was hidden.
+
+Handle this by being more hands on when handling the stickyness of mouse
+focus windows by keeping track of what window was activated, and only
+focusing a window from crossing events if either that window was
+unmanaged, or if the pointer moved. To avoid accidentally moving back
+focus by accidental pointer movement, also require moving the pointer a
+certain distance, or that the pointer enters a window, for focus to be
+unstickified.
+
+Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5036
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/work_items/4479
+Bug-Ubuntu: https://launchpad.net/bugs/2166173
+---
+ src/core/display-private.h                         |   5 +
+ src/core/display.c                                 | 154 +++++++++++++++++++--
+ src/core/events.c                                  |   4 +
+ src/core/window.c                                  |   2 +
+ src/tests/meson.build                              |   1 +
+ .../sloppy-focus-switch-with-keyboard.metatest     |  52 +++++++
+ 6 files changed, 209 insertions(+), 9 deletions(-)
+ create mode 100644 src/tests/stacking/sloppy-focus-switch-with-keyboard.metatest
+
+diff --git a/src/core/display-private.h b/src/core/display-private.h
+index 27366a1..b99bb8f 100644
+--- a/src/core/display-private.h
++++ b/src/core/display-private.h
+@@ -333,3 +333,8 @@ void meta_display_handle_window_enter (MetaDisplay *display,
+                                        uint32_t     timestamp_ms,
+                                        int          root_x,
+                                        int          root_y);
++
++void meta_display_maybe_update_sticky_mouse_focus (MetaDisplay *display);
++
++void meta_display_handle_sticky_mouse_focus_event (MetaDisplay        *display,
++                                                   const ClutterEvent *event);
+diff --git a/src/core/display.c b/src/core/display.c
+index ebe29fa..2f70510 100644
+--- a/src/core/display.c
++++ b/src/core/display.c
+@@ -90,6 +90,8 @@
+ #include "backends/native/meta-backend-native.h"
+ #endif
+ 
++#define STICKY_FOCUS_UNSTICK_DISTANCE 50.0f
++
+ /*
+  * Sometimes we want to see whether a window is responding,
+  * so we send it a "ping" message and see whether it sends us back a "pong"
+@@ -141,6 +143,14 @@ typedef struct _MetaDisplayPrivate
+     MetaWindow *window;
+     gulong unmanaging_handler_id;
+   } focus_on_grab_dismissed;
++
++  struct {
++    MetaWindow *sticky_focus;
++    graphene_point_t sticky_focus_last_position;
++    float sticky_focus_distance;
++    gulong sticky_focus_unmanaging_handler_id;
++    guint idle_handle_id;
++  } mouse_focus;
+ } MetaDisplayPrivate;
+ 
+ G_DEFINE_TYPE_WITH_PRIVATE (MetaDisplay, meta_display, G_TYPE_OBJECT)
+@@ -218,6 +228,8 @@ static void on_is_grabbed_changed (ClutterStage *stage,
+                                    GParamSpec   *pspec,
+                                    MetaDisplay  *display);
+ 
++static void clear_sticky_mouse_focus (MetaDisplay *display);
++
+ static MetaBackend *
+ backend_from_display (MetaDisplay *display)
+ {
+@@ -1398,9 +1410,13 @@ meta_display_set_input_focus (MetaDisplay *display,
+                               MetaWindow  *window,
+                               guint32      timestamp)
+ {
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++
+   if (meta_display_timestamp_too_old (display, &timestamp))
+     return;
+ 
++  g_clear_handle_id (&priv->mouse_focus.idle_handle_id, g_source_remove);
++
+   g_signal_emit (display, display_signals[FOCUS_WINDOW], 0, window, ms2us (timestamp));
+ 
+   meta_display_update_focus_window (display, window);
+@@ -2170,6 +2186,17 @@ prefs_changed_callback (MetaPreference pref,
+     case META_PREF_DRAGGABLE_BORDER_WIDTH:
+       meta_display_queue_retheme_all_windows (display);
+       break;
++    case META_PREF_FOCUS_MODE:
++      switch (meta_prefs_get_focus_mode ())
++        {
++        case G_DESKTOP_FOCUS_MODE_SLOPPY:
++        case G_DESKTOP_FOCUS_MODE_MOUSE:
++          break;
++        case G_DESKTOP_FOCUS_MODE_CLICK:
++          clear_sticky_mouse_focus (display);
++          break;
++        }
++      break;
+     default:
+       break;
+     }
+@@ -3597,15 +3624,18 @@ meta_display_handle_window_enter (MetaDisplay *display,
+ {
+   MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
+ 
+-  g_clear_signal_handler (&priv->pointer_window_unmanaging_handler_id,
+-                          priv->pointer_window);
+-  priv->pointer_window = window;
+-  if (window)
++  if (priv->pointer_window != window)
+     {
+-      priv->pointer_window_unmanaging_handler_id =
+-        g_signal_connect (window, "unmanaging",
+-                          G_CALLBACK (on_pointer_window_unmanaging),
+-                          display);
++      g_clear_signal_handler (&priv->pointer_window_unmanaging_handler_id,
++                              priv->pointer_window);
++      priv->pointer_window = window;
++      if (window)
++        {
++          priv->pointer_window_unmanaging_handler_id =
++            g_signal_connect (window, "unmanaging",
++                              G_CALLBACK (on_pointer_window_unmanaging),
++                              display);
++        }
+     }
+ 
+   switch (meta_prefs_get_focus_mode ())
+@@ -3613,7 +3643,9 @@ meta_display_handle_window_enter (MetaDisplay *display,
+     case G_DESKTOP_FOCUS_MODE_SLOPPY:
+     case G_DESKTOP_FOCUS_MODE_MOUSE:
+       display->mouse_mode = TRUE;
+-      if (!window || window->type != META_WINDOW_DOCK)
++      if ((!priv->mouse_focus.sticky_focus ||
++           priv->mouse_focus.sticky_focus_distance > 0.0f) &&
++          (!window || window->type != META_WINDOW_DOCK))
+         {
+           if (meta_prefs_get_focus_change_on_pointer_rest ())
+             queue_pointer_rest_callback (display, window, root_x, root_y);
+@@ -3628,3 +3660,107 @@ meta_display_handle_window_enter (MetaDisplay *display,
+   if (window && window->type == META_WINDOW_DOCK)
+     meta_window_raise (window);
+ }
++
++static void
++clear_sticky_mouse_focus (MetaDisplay *display)
++{
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++
++  g_clear_signal_handler (&priv->mouse_focus.sticky_focus_unmanaging_handler_id,
++                          priv->mouse_focus.sticky_focus);
++  priv->mouse_focus.sticky_focus = NULL;
++}
++
++static void
++invalidate_mouse_focus_cb (gpointer user_data)
++{
++  MetaDisplay *display = META_DISPLAY (user_data);
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++
++  focus_mouse_mode (display, priv->pointer_window, META_CURRENT_TIME);
++  priv->mouse_focus.idle_handle_id = 0;
++}
++
++static void
++invalidate_sticky_mouse_focus (MetaDisplay *display)
++{
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++
++  if (priv->mouse_focus.sticky_focus &&
++      !priv->mouse_focus.idle_handle_id)
++    {
++      priv->mouse_focus.idle_handle_id =
++        g_idle_add_once (invalidate_mouse_focus_cb, display);
++    }
++
++  clear_sticky_mouse_focus (display);
++}
++
++static void
++on_mouse_focus_sticky_focus_unmanaged (MetaWindow  *window,
++                                       MetaDisplay *display)
++{
++  clear_sticky_mouse_focus (display);
++}
++
++void
++meta_display_maybe_update_sticky_mouse_focus (MetaDisplay *display)
++{
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++
++  switch (meta_prefs_get_focus_mode ())
++    {
++    case G_DESKTOP_FOCUS_MODE_SLOPPY:
++    case G_DESKTOP_FOCUS_MODE_MOUSE:
++      break;
++    case G_DESKTOP_FOCUS_MODE_CLICK:
++      return;
++    }
++
++  clear_sticky_mouse_focus (display);
++
++  if (priv->mouse_focus.sticky_focus == display->focus_window)
++    return;
++
++  priv->mouse_focus.sticky_focus = display->focus_window;
++  if (priv->mouse_focus.sticky_focus)
++    {
++      MetaBackend *backend = backend_from_display (display);
++      ClutterBackend *clutter_backend =
++        meta_backend_get_clutter_backend (backend);
++      ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
++      ClutterSprite *sprite =
++        clutter_backend_get_pointer_sprite (clutter_backend, stage);
++
++      priv->mouse_focus.sticky_focus_unmanaging_handler_id =
++        g_signal_connect (priv->mouse_focus.sticky_focus,
++                          "unmanaging",
++                          G_CALLBACK (on_mouse_focus_sticky_focus_unmanaged),
++                          display);
++      clutter_sprite_get_coords (sprite,
++                                 &priv->mouse_focus.sticky_focus_last_position);
++      priv->mouse_focus.sticky_focus_distance = 0.0f;
++    }
++}
++
++void
++meta_display_handle_sticky_mouse_focus_event (MetaDisplay        *display,
++                                              const ClutterEvent *event)
++{
++  MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
++  graphene_point_t pointer_position;
++
++  if (!priv->mouse_focus.sticky_focus)
++    return;
++
++  clutter_event_get_position (event, &pointer_position);
++  priv->mouse_focus.sticky_focus_distance +=
++    graphene_point_distance (&pointer_position,
++                             &priv->mouse_focus.sticky_focus_last_position,
++                             NULL, NULL);
++  priv->mouse_focus.sticky_focus_last_position = pointer_position;
++
++  if (priv->mouse_focus.sticky_focus_distance >
++      STICKY_FOCUS_UNSTICK_DISTANCE)
++    invalidate_sticky_mouse_focus (display);
++}
+diff --git a/src/core/events.c b/src/core/events.c
+index 1b65460..41067e3 100644
+--- a/src/core/events.c
++++ b/src/core/events.c
+@@ -170,6 +170,10 @@ meta_display_handle_event (MetaDisplay        *display,
+       meta_wayland_text_input_update (wayland_text_input, event))
+     return CLUTTER_EVENT_STOP;
+ 
++  if (event_type == CLUTTER_MOTION &&
++      !clutter_event_get_device_tool (event))
++    meta_display_handle_sticky_mouse_focus_event (display, event);
++
+   meta_wayland_compositor_update (wayland_compositor, event);
+ 
+   if (event_type == CLUTTER_PAD_BUTTON_PRESS ||
+diff --git a/src/core/window.c b/src/core/window.c
+index bca6afd..312a2de 100644
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -4203,6 +4203,8 @@ meta_window_activate_full (MetaWindow     *window,
+   else
+     meta_workspace_activate_with_focus (window->workspace, window, timestamp);
+ 
++  meta_display_maybe_update_sticky_mouse_focus (window->display);
++
+   meta_window_check_alive (window, timestamp);
+ }
+ 
+diff --git a/src/tests/meson.build b/src/tests/meson.build
+index a477279..5d66369 100644
+--- a/src/tests/meson.build
++++ b/src/tests/meson.build
+@@ -1204,6 +1204,7 @@ stacking_tests = [
+   'sloppy-focus',
+   'sloppy-focus-pointer-rest',
+   'sloppy-focus-auto-raise',
++  'sloppy-focus-switch-with-keyboard',
+   'sticky',
+   'sticky-modals',
+   'sticky-transients',
+diff --git a/src/tests/stacking/sloppy-focus-switch-with-keyboard.metatest b/src/tests/stacking/sloppy-focus-switch-with-keyboard.metatest
+new file mode 100644
+index 0000000..870629d
+--- /dev/null
++++ b/src/tests/stacking/sloppy-focus-switch-with-keyboard.metatest
+@@ -0,0 +1,52 @@
++resize_monitor default 800 600
++set_pref focus-mode sloppy
++set_pref focus-change-on-pointer-rest false
++
++move_cursor_to 150 50
++
++new_client w wayland
++
++create w/0 csd
++resize w/0 100 100
++show w/0
++move w/0 10 10
++
++create w/1 csd
++resize w/1 100 100
++show w/1
++move w/1 200 200
++
++wait_for_effects w/0
++wait_for_effects w/1
++
++assert_position w/0 10 10
++assert_size w/0 100 100
++assert_position w/1 200 200
++assert_size w/1 100 100
++assert_focused w/1
++
++# Basic sanity checking
++move_cursor_to 20 20
++assert_focused w/0
++move_cursor_to 210 210
++assert_focused w/1
++
++# Emulate the scene & input graph changes happening when alt-tab:ing in GNOME
++# Shell, which is to show an alt-tab overlay that is reactive thus receives
++# pointer focus. This should "stick" the focus until the pointer moves.
++map_overlay
++local_activate w/0
++wait
++assert_focused w/0
++unmap_overlay
++assert_focused w/0
++
++# Moving the pointer to "unstick" the focus
++move_cursor_to 265 210
++assert_focused w/1
++local_activate w/0
++assert_focused w/0
++
++destroy w/0
++wait
++assert_focused w/1
