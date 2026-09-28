@@ -1,0 +1,27 @@
+From: Alessandro Astone <alessandro.astone@canonical.com>
+Date: Mon, 28 Sep 2026 14:11:40 +0200
+Subject: xwayland-dnd: Fix atom name mismatch
+
+ATOM_DND_PROXY was removed from the above enum, without removing its matching
+entry in the names array.
+Fixes drag&drop between Wayland and XWayland clients.
+
+Fixes: 59403875ed ("Remove unused enums / enums variants")
+Forwarded: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5362
+Bug-Ubuntu: https://launchpad.net/bugs/2168597
+---
+ src/wayland/meta-xwayland-dnd.c | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/src/wayland/meta-xwayland-dnd.c b/src/wayland/meta-xwayland-dnd.c
+index 3634af3..6782cc4 100644
+--- a/src/wayland/meta-xwayland-dnd.c
++++ b/src/wayland/meta-xwayland-dnd.c
+@@ -103,7 +103,6 @@ const gchar *atom_names[] = {
+   "XdndLeave",
+   "XdndDrop",
+   "XdndFinished",
+-  "XdndProxy",
+   "XdndTypeList",
+   "XdndActionMove",
+   "XdndActionCopy",
