@@ -1,3 +1,11 @@
+mutter (50.1-0ubuntu2.5) resolute; urgency=medium
+
+  * d/p/u: Fix alt-tab with sloppy/mouse window focus-mode.
+    When using mouse/sloppy focus, the focus should stick to a window not
+    under the pointer when activating using e.g. alt-tab. (LP: #2152847)
+
+ -- Alessandro Astone <alessandro.astone@canonical.com>  Tue, 29 Sep 2026 15:14:51 +0200
+
 mutter (50.1-0ubuntu2.4) resolute; urgency=medium
 
   [ Thomas Chen ]
