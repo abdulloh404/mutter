@@ -1,3 +1,9 @@
+mutter (50.1-0ubuntu2.6) resolute; urgency=medium
+
+  * d/p/u: Fix mutter scanout failures on multi-GPU systems (LP: #2169221)
+
+ -- Mitchell Augustin <mitchell.augustin@canonical.com>  Thu, 01 Oct 2026 16:51:03 -0500
+
 mutter (50.1-0ubuntu2.5) resolute; urgency=medium
 
   * d/p/u: Fix alt-tab with sloppy/mouse window focus-mode.

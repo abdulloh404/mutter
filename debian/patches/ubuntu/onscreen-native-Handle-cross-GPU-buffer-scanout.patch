@@ -1,0 +1,92 @@
+From: Tyler Schicke <tschicke@nvidia.com>
+Subject: compositor-view/native: Reject direct scanout on secondary GPUs
+
+DRM framebuffer IDs are local to a device. Client MetaDrmBuffers are currently
+created for the primary GPU, so testing them for direct scanout on a secondary
+GPU uses an ID from the wrong device. If the IDs collide, the test can succeed
+for an unrelated buffer, resulting in incorrect output.
+
+Reject secondary-GPU onscreens in find_scanout_candidate, before attempting
+buffer acquisition or a KMS scanout test, and use compositing instead. Primary
+GPU outputs remain eligible for direct scanout.
+
+This combines the fix from !5219 and its early-check follow-up from !5250,
+omitting the intermediate check that the follow-up removes.
+
+Origin: backport, https://gitlab.gnome.org/GNOME/mutter/-/commit/2853853c0923ee878f66f7593dfb951ca417532c
+ https://gitlab.gnome.org/GNOME/mutter/-/commit/a22902abed8e107cce86ad2c46719d4d24b1a5fa
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5012
+Bug-Ubuntu: https://bugs.launchpad.net/ubuntu/+source/mutter/+bug/2169221
+Applied-Upstream: 50.5
+---
+ src/backends/native/meta-onscreen-native.c    |  8 ++++++++
+ src/backends/native/meta-onscreen-native.h    |  2 ++
+ src/compositor/meta-compositor-view-native.c | 12 +++++++++++-
+ 3 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/src/backends/native/meta-onscreen-native.c b/src/backends/native/meta-onscreen-native.c
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -2148,6 +2148,14 @@ meta_onscreen_native_is_buffer_scanout_compatible (CoglOnscreen *onscreen,
+   return result == META_KMS_FEEDBACK_PASSED;
+ }
+ 
++gboolean
++meta_onscreen_native_supports_direct_scanout (CoglOnscreen *onscreen)
++{
++  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
++
++  return !onscreen_native->secondary_gpu_state;
++}
++
+ static void
+ scanout_result_feedback (const MetaKmsFeedback *kms_feedback,
+                          gpointer               user_data)
+diff --git a/src/backends/native/meta-onscreen-native.h b/src/backends/native/meta-onscreen-native.h
+--- a/src/backends/native/meta-onscreen-native.h
++++ b/src/backends/native/meta-onscreen-native.h
+@@ -46,6 +46,8 @@ void meta_onscreen_native_dummy_power_save_page_flip (CoglOnscreen *onscreen);
+ gboolean meta_onscreen_native_is_buffer_scanout_compatible (CoglOnscreen *onscreen,
+                                                             CoglScanout  *scanout);
+ 
++gboolean meta_onscreen_native_supports_direct_scanout (CoglOnscreen *onscreen);
++
+ void meta_onscreen_native_discard_pending_swaps (CoglOnscreen *onscreen);
+ 
+ void meta_onscreen_native_set_view (CoglOnscreen     *onscreen,
+diff --git a/src/compositor/meta-compositor-view-native.c b/src/compositor/meta-compositor-view-native.c
+--- a/src/compositor/meta-compositor-view-native.c
++++ b/src/compositor/meta-compositor-view-native.c
+@@ -222,6 +222,7 @@ find_scanout_candidate (MetaCompositorView  *compositor_view,
+   MetaSurfaceActor *surface_actor;
+   MetaSurfaceActorWayland *surface_actor_wayland;
+   MetaWaylandSurface *surface;
++  CoglOnscreen *onscreen;
+ 
+   if (meta_get_debug_paint_flags () & META_DEBUG_PAINT_DISABLE_DIRECT_SCANOUT)
+     return FALSE;
+@@ -289,6 +290,15 @@ find_scanout_candidate (MetaCompositorView  *compositor_view,
+       return FALSE;
+     }
+ 
++  onscreen = COGL_ONSCREEN (framebuffer);
++  if (!meta_onscreen_native_supports_direct_scanout (onscreen))
++    {
++      meta_topic (META_DEBUG_RENDER,
++                  "No direct scanout candidate: "
++                  "onscreen framebuffer doesn't support direct scanout");
++      return FALSE;
++    }
++
+   if (clutter_stage_view_has_shadowfb (stage_view))
+     {
+       meta_topic (META_DEBUG_RENDER,
+@@ -343,7 +353,7 @@ find_scanout_candidate (MetaCompositorView  *compositor_view,
+     }
+ 
+   *crtc_out = crtc;
+-  *onscreen_out = COGL_ONSCREEN (framebuffer);
++  *onscreen_out = onscreen;
+   *surface_out = surface;
+ 
+   return TRUE;

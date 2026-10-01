@@ -35,3 +35,4 @@ ubuntu/window-wayland-Use-current-position-for-state-changes-if-.patch
 ubuntu/clutter-Reset-tablet-tool-sprite-s-clear-area-on-PROXIMIT.patch
 ubuntu/wayland-Keep-accounting-for-the-implicitly-grabbed-surfac.patch
 ubuntu/wayland-Only-use-implicitly-grabbed-surface-of-tools-whil.patch
+ubuntu/onscreen-native-Handle-cross-GPU-buffer-scanout.patch
