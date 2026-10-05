@@ -1,0 +1,189 @@
+From: Carlos Garnacho <carlosg@gnome.org>
+Date: Sat, 25 Apr 2026 15:30:13 +0200
+Subject: wayland: Keep accounting for the implicitly grabbed surface in
+ tablet tools
+
+Just as it happens with MetaWaylandPointer since commit d424771439, separate
+the current surface under the tablet tool pointer from the implicitly grabbed
+surface after any button is pressed. We may want to use one surface or the
+other depending on the situation.
+
+Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5043
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/work_items/4303
+Bug-Ubuntu: https://launchpad.net/bugs/2169504
+---
+ src/wayland/meta-wayland-tablet-seat.c | 22 +++++++++++++++
+ src/wayland/meta-wayland-tablet-seat.h |  3 +++
+ src/wayland/meta-wayland-tablet-tool.c | 49 ++++++++++++++++++++++++++++++++++
+ src/wayland/meta-wayland-tablet-tool.h |  2 ++
+ 4 files changed, 76 insertions(+)
+
+diff --git a/src/wayland/meta-wayland-tablet-seat.c b/src/wayland/meta-wayland-tablet-seat.c
+index 946de3d..b97f788 100644
+--- a/src/wayland/meta-wayland-tablet-seat.c
++++ b/src/wayland/meta-wayland-tablet-seat.c
+@@ -624,6 +624,28 @@ meta_wayland_tablet_seat_get_current_surface (MetaWaylandTabletSeat *tablet_seat
+   return NULL;
+ }
+ 
++MetaWaylandSurface *
++meta_wayland_tablet_seat_get_implicit_grab_surface (MetaWaylandTabletSeat *tablet_seat,
++                                                    ClutterInputDevice    *device)
++{
++  MetaWaylandTablet *tablet;
++  g_autoptr (GList) tools = NULL;
++  GList *l;
++
++  tools = g_hash_table_get_values (tablet_seat->tools);
++  tablet = meta_wayland_tablet_seat_lookup_tablet (tablet_seat, device);
++
++  for (l = tools; l; l = l->next)
++    {
++      MetaWaylandTabletTool *tool = l->data;
++
++      if (meta_wayland_tablet_tool_has_current_tablet (tool, tablet))
++        return meta_wayland_tablet_tool_get_implicit_grab_surface (tool);
++    }
++
++  return NULL;
++}
++
+ void
+ meta_wayland_tablet_seat_focus_surface (MetaWaylandTabletSeat *tablet_seat,
+                                         ClutterInputDevice    *device,
+diff --git a/src/wayland/meta-wayland-tablet-seat.h b/src/wayland/meta-wayland-tablet-seat.h
+index 84bce7e..90f436c 100644
+--- a/src/wayland/meta-wayland-tablet-seat.h
++++ b/src/wayland/meta-wayland-tablet-seat.h
+@@ -88,6 +88,9 @@ gboolean meta_wayland_tablet_seat_get_grab_info (MetaWaylandTabletSeat *tablet_s
+ MetaWaylandSurface * meta_wayland_tablet_seat_get_current_surface (MetaWaylandTabletSeat *tablet_seat,
+                                                                    ClutterInputDevice    *device);
+ 
++MetaWaylandSurface * meta_wayland_tablet_seat_get_implicit_grab_surface (MetaWaylandTabletSeat *tablet_seat,
++                                                                         ClutterInputDevice    *device);
++
+ void meta_wayland_tablet_seat_focus_surface (MetaWaylandTabletSeat *tablet_seat,
+                                              ClutterInputDevice    *device,
+                                              MetaWaylandSurface    *surface);
+diff --git a/src/wayland/meta-wayland-tablet-tool.c b/src/wayland/meta-wayland-tablet-tool.c
+index 8d2831f..5239a2c 100644
+--- a/src/wayland/meta-wayland-tablet-tool.c
++++ b/src/wayland/meta-wayland-tablet-tool.c
+@@ -62,6 +62,7 @@ struct _MetaWaylandTabletTool
+   ClutterCursor *cursor;
+ 
+   MetaWaylandSurface *current;
++  MetaWaylandSurface *implicit_grab_surface;
+   guint32 pressed_buttons;
+   guint32 button_count;
+ 
+@@ -72,6 +73,7 @@ struct _MetaWaylandTabletTool
+   float grab_x, grab_y;
+ 
+   gulong current_surface_destroyed_handler_id;
++  gulong implicit_grab_surface_destroyed_handler_id;
+   CursorSource cursor_source;
+ 
+   MetaWaylandTablet *current_tablet;
+@@ -80,6 +82,9 @@ struct _MetaWaylandTabletTool
+ static void meta_wayland_tablet_tool_set_current_surface (MetaWaylandTabletTool *tool,
+ 							  MetaWaylandSurface    *surface);
+ 
++static void meta_wayland_tablet_tool_set_implicit_grab_surface (MetaWaylandTabletTool *tool,
++                                                                MetaWaylandSurface    *surface);
++
+ static MetaBackend *
+ backend_from_tool (MetaWaylandTabletTool *tool)
+ {
+@@ -457,6 +462,7 @@ meta_wayland_tablet_tool_free (MetaWaylandTabletTool *tool)
+   meta_wayland_tablet_tool_set_current_surface (tool, NULL);
+   meta_wayland_tablet_tool_set_focus (tool, NULL, NULL);
+   meta_wayland_tablet_tool_set_cursor_surface (tool, NULL);
++  meta_wayland_tablet_tool_set_implicit_grab_surface (tool, NULL);
+ 
+   wl_resource_for_each_safe (resource, next, &tool->resource_list)
+     {
+@@ -587,6 +593,9 @@ meta_wayland_tablet_tool_account_button (MetaWaylandTabletTool *tool,
+ 
+   if (event_type == CLUTTER_BUTTON_PRESS)
+     {
++      if (tool->pressed_buttons == 0)
++        meta_wayland_tablet_tool_set_implicit_grab_surface (tool, tool->current);
++
+       tool->pressed_buttons |= 1 << (button - 1);
+       tool->button_count++;
+     }
+@@ -594,6 +603,9 @@ meta_wayland_tablet_tool_account_button (MetaWaylandTabletTool *tool,
+     {
+       tool->pressed_buttons &= ~(1 << (button - 1));
+       tool->button_count--;
++
++      if (tool->pressed_buttons == 0)
++        meta_wayland_tablet_tool_set_implicit_grab_surface (tool, NULL);
+     }
+ }
+ 
+@@ -931,6 +943,37 @@ meta_wayland_tablet_tool_update (MetaWaylandTabletTool *tool,
+     }
+ }
+ 
++static void
++implicit_grab_surface_destroyed (MetaWaylandSurface    *surface,
++                                 MetaWaylandTabletTool *tool)
++{
++  meta_wayland_tablet_tool_set_implicit_grab_surface (tool, NULL);
++}
++
++static void
++meta_wayland_tablet_tool_set_implicit_grab_surface (MetaWaylandTabletTool *tool,
++                                                    MetaWaylandSurface    *surface)
++{
++  if (tool->implicit_grab_surface == surface)
++    return;
++
++  if (tool->implicit_grab_surface)
++    {
++      g_clear_signal_handler (&tool->implicit_grab_surface_destroyed_handler_id,
++                              tool->implicit_grab_surface);
++      tool->implicit_grab_surface = NULL;
++    }
++
++  if (surface)
++    {
++      tool->implicit_grab_surface = surface;
++      tool->implicit_grab_surface_destroyed_handler_id =
++        g_signal_connect (surface, "destroy",
++                          G_CALLBACK (implicit_grab_surface_destroyed),
++                          tool);
++    }
++}
++
+ gboolean
+ meta_wayland_tablet_tool_handle_event (MetaWaylandTabletTool *tool,
+                                        const ClutterEvent    *event)
+@@ -1040,6 +1083,12 @@ meta_wayland_tablet_tool_get_current_surface (MetaWaylandTabletTool *tool)
+   return tool->current;
+ }
+ 
++MetaWaylandSurface *
++meta_wayland_tablet_tool_get_implicit_grab_surface (MetaWaylandTabletTool *tool)
++{
++  return tool->implicit_grab_surface;
++}
++
+ void
+ meta_wayland_tablet_tool_focus_surface (MetaWaylandTabletTool *tool,
+                                         MetaWaylandSurface    *surface)
+diff --git a/src/wayland/meta-wayland-tablet-tool.h b/src/wayland/meta-wayland-tablet-tool.h
+index d3973f4..d7175e1 100644
+--- a/src/wayland/meta-wayland-tablet-tool.h
++++ b/src/wayland/meta-wayland-tablet-tool.h
+@@ -61,6 +61,8 @@ gboolean meta_wayland_tablet_tool_has_current_tablet (MetaWaylandTabletTool *too
+ 
+ MetaWaylandSurface * meta_wayland_tablet_tool_get_current_surface (MetaWaylandTabletTool *tool);
+ 
++MetaWaylandSurface * meta_wayland_tablet_tool_get_implicit_grab_surface (MetaWaylandTabletTool *tool);
++
+ void meta_wayland_tablet_tool_focus_surface (MetaWaylandTabletTool *tool,
+                                              MetaWaylandSurface    *surface);
+ 

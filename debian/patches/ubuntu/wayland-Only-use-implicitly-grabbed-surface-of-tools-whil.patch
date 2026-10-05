@@ -1,0 +1,55 @@
+From: Carlos Garnacho <carlosg@gnome.org>
+Date: Sat, 25 Apr 2026 15:30:28 +0200
+Subject: wayland: Only use implicitly grabbed surface of tools while
+ ungrabbed
+
+Change how repicking works for tablet tools, so that the tablet tool's current
+surface is always accounted for despite the implicit grab, and so that only the
+default (i.e. ungrabbed) MetaWaylandEventInterface for tools uses their
+implicitly grabbed surface.
+
+This allows other MetaWaylandEventInterfaces attached (for e.g. drag and drop)
+to change focus between surfaces, while preserving the implicit grab behavior
+when interacting with clients.
+
+Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5043
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/4303
+Bug-Ubuntu: https://launchpad.net/bugs/2169504
+---
+ src/wayland/meta-wayland-seat.c        | 8 ++++++++
+ src/wayland/meta-wayland-tablet-tool.c | 3 +--
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/wayland/meta-wayland-seat.c b/src/wayland/meta-wayland-seat.c
+index 8642ce7..203ca1d 100644
+--- a/src/wayland/meta-wayland-seat.c
++++ b/src/wayland/meta-wayland-seat.c
+@@ -202,6 +202,14 @@ default_get_focus_surface (MetaWaylandEventHandler *handler,
+         {
+           surface = meta_wayland_pointer_get_implicit_grab_surface (seat->pointer);
+         }
++      else if (role == CLUTTER_SPRITE_ROLE_TABLET)
++        {
++          ClutterInputDevice *device;
++
++          device = clutter_sprite_get_sprite_device (CLUTTER_SPRITE (focus));
++          surface = meta_wayland_tablet_seat_get_implicit_grab_surface (seat->tablet_seat,
++                                                                        device);
++        }
+       else if (role == CLUTTER_SPRITE_ROLE_TOUCHPOINT)
+         {
+           ClutterEventSequence *sequence;
+diff --git a/src/wayland/meta-wayland-tablet-tool.c b/src/wayland/meta-wayland-tablet-tool.c
+index 5239a2c..da26a53 100644
+--- a/src/wayland/meta-wayland-tablet-tool.c
++++ b/src/wayland/meta-wayland-tablet-tool.c
+@@ -922,8 +922,7 @@ meta_wayland_tablet_tool_update (MetaWaylandTabletTool *tool,
+       meta_wayland_tablet_tool_account_button (tool, event);
+       break;
+     case CLUTTER_MOTION:
+-      if (!tool->pressed_buttons)
+-        repick_for_event (tool, event);
++      repick_for_event (tool, event);
+       break;
+     case CLUTTER_PROXIMITY_IN:
+       tool->current_tablet =
