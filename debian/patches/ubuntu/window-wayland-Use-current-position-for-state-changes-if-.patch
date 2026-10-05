@@ -1,0 +1,114 @@
+From: =?utf-8?q?Jonas_=C3=85dahl?= <jadahl@gmail.com>
+Date: Mon, 19 Jan 2026 09:40:49 +0100
+Subject: window/wayland: Use current position for state changes if up to date
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+When a window configuration is up to date, and we're sending a new
+configuration due to a state change (e.g. 'appears focused'), use the
+current position, if the configuration has a position. This makes sure
+we're not using an out of date position, which would be the case if
+since the window was last configured, it was moved without any client
+configuration involvement, e.g. when moving to another monitor without
+changing the size.
+
+Original test case authored by Barnabás Pőcze.
+
+Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4852
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/4494
+Bug-Ubuntu: https://launchpad.net/bugs/2147214
+---
+ src/tests/meson.build                              |  1 +
+ .../stacking/move-maximized-to-monitor.metatest    | 39 ++++++++++++++++++++++
+ src/wayland/meta-window-wayland.c                  | 18 +++++++---
+ 3 files changed, 53 insertions(+), 5 deletions(-)
+ create mode 100644 src/tests/stacking/move-maximized-to-monitor.metatest
+
+diff --git a/src/tests/meson.build b/src/tests/meson.build
+index 5d66369..94446ac 100644
+--- a/src/tests/meson.build
++++ b/src/tests/meson.build
+@@ -1237,6 +1237,7 @@ stacking_tests = [
+   'keyboard-resize',
+   'move-to-smaller-monitor',
+   'move-to-monitor-minimized',
++  'move-maximized-to-monitor',
+ ]
+ 
+ foreach stacking_test: stacking_tests
+diff --git a/src/tests/stacking/move-maximized-to-monitor.metatest b/src/tests/stacking/move-maximized-to-monitor.metatest
+new file mode 100644
+index 0000000..3fba54b
+--- /dev/null
++++ b/src/tests/stacking/move-maximized-to-monitor.metatest
+@@ -0,0 +1,39 @@
++resize_monitor default 1000 1000
++add_monitor second 1000 1000
++add_monitor third 1000 1000
++
++new_client 2 wayland
++create 2/1
++show 2/1
++move 2/1 2001 1
++resize 2/1 500 500
++wait_reconfigure 2/1
++
++new_client 1 wayland
++create 1/1
++show 1/1
++move 1/1 1001 1
++wait_reconfigure 1/1
++assert_position 1/1 1001 1
++
++maximize 1/1
++wait_reconfigure 1/1
++assert_position 1/1 1000 0
++
++# Press keybinding for move-to-monitor-left
++key_press KEY_LEFTMETA
++key_press KEY_LEFTSHIFT
++key_press KEY_LEFT
++key_release KEY_LEFT
++key_release KEY_LEFTSHIFT
++key_release KEY_LEFTMETA
++
++wait_reconfigure 1/1
++assert_position 1/1 0 0
++
++move_cursor_to 2050 50
++click
++wait_reconfigure 1/1 2/1
++
++assert_focused 2/1
++assert_position 1/1 0 0
+diff --git a/src/wayland/meta-window-wayland.c b/src/wayland/meta-window-wayland.c
+index 98dbae6..6d20598 100644
+--- a/src/wayland/meta-window-wayland.c
++++ b/src/wayland/meta-window-wayland.c
+@@ -267,12 +267,20 @@ surface_state_changed (MetaWindow *window)
+     last_acked_configuration->serial == last_sent_configuration->serial;
+ 
+   if (is_configuration_up_to_date &&
+-      last_sent_configuration->config &&
+-      meta_window_config_is_floating (last_sent_configuration->config))
++      last_sent_configuration->config)
+     {
+-      configuration->has_position = FALSE;
+-      configuration->x = 0;
+-      configuration->y = 0;
++      if (meta_window_config_is_floating (last_sent_configuration->config))
++        {
++          configuration->has_position = FALSE;
++          configuration->x = 0;
++          configuration->y = 0;
++        }
++      else if (configuration->has_position)
++        {
++          meta_window_config_get_position (window->config,
++                                           &configuration->x,
++                                           &configuration->y);
++        }
+     }
+ 
+   window_drag =
