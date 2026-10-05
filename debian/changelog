@@ -1,4 +1,4 @@
-mutter (50.1-0ubuntu2.5) resolute; urgency=medium
+mutter (50.1-0ubuntu2.5) UNRELEASED; urgency=medium
 
   * d/p/u: Fix alt-tab with sloppy/mouse window focus-mode.
     When using mouse/sloppy focus, the focus should stick to a window not
