@@ -32,3 +32,4 @@ ubuntu/tests-test-runner-Add-un-map_overlay-command.patch
 ubuntu/display-Keep-track-of-pointer-window.patch
 ubuntu/display-Explicitly-handle-stickyness-of-mouse-focus.patch
 ubuntu/window-wayland-Use-current-position-for-state-changes-if-.patch
+ubuntu/clutter-Reset-tablet-tool-sprite-s-clear-area-on-PROXIMIT.patch

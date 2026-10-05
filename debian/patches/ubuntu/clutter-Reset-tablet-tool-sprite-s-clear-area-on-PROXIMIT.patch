@@ -1,0 +1,45 @@
+From: Carlos Garnacho <carlosg@gnome.org>
+Date: Wed, 17 Jun 2026 16:22:09 +0200
+Subject: clutter: Reset tablet tool sprite's clear area on PROXIMITY_OUT
+
+Otherwise, the tablet tool might still consider itself still within the
+prior actor coordinates if the area was large enough. This was most
+harmful with a fullscreen client.
+
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/work_items/4803
+Bug-Ubuntu: https://launchpad.net/bugs/2169577
+Origin: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5126
+---
+ clutter/clutter/clutter-main.c  | 1 +
+ clutter/clutter/clutter-stage.c | 6 ++++++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/clutter/clutter/clutter-main.c b/clutter/clutter/clutter-main.c
+index 0487a4c..53a98bc 100644
+--- a/clutter/clutter/clutter-main.c
++++ b/clutter/clutter/clutter-main.c
+@@ -230,6 +230,7 @@ clutter_stage_handle_event (ClutterStage *stage,
+ 
+   if (event_type == CLUTTER_TOUCH_END ||
+       event_type == CLUTTER_TOUCH_CANCEL ||
++      event_type == CLUTTER_PROXIMITY_OUT ||
+       event_type == CLUTTER_DEVICE_REMOVED)
+     {
+       _clutter_stage_process_queued_events (stage);
+diff --git a/clutter/clutter/clutter-stage.c b/clutter/clutter/clutter-stage.c
+index 5097100..4b63077 100644
+--- a/clutter/clutter/clutter-stage.c
++++ b/clutter/clutter/clutter-stage.c
+@@ -3533,6 +3533,12 @@ clutter_stage_update_device_for_event (ClutterStage *stage,
+                                        source_device, time_ms);
+       clutter_backend_destroy_sprite (clutter_backend, sprite);
+     }
++  else if (event_type == CLUTTER_PROXIMITY_OUT)
++    {
++      sprite = clutter_backend_get_sprite (clutter_backend, stage, event);
++      clutter_sprite_get_coords (sprite, &point);
++      clutter_sprite_update (sprite, point, NULL);
++    }
+   else
+     {
+       g_assert (device_type != CLUTTER_KEYBOARD_DEVICE &&
