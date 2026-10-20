@@ -1,3 +1,9 @@
+mutter (51.0-3) unstable; urgency=medium
+
+  * Release to unstable
+
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Tue, 20 Oct 2026 12:00:15 +0200
+
 mutter (51.0-2) experimental; urgency=medium
 
   * Team upload
