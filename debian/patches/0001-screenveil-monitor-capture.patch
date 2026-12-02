@@ -1,0 +1,590 @@
+--- a/clutter/clutter/clutter-actor.c
++++ b/clutter/clutter/clutter-actor.c
+@@ -3672,6 +3672,7 @@
+   g_autoptr (ClutterPaintNode) root_node = NULL;
+   ClutterActorPrivate *priv;
+   ClutterActorBox clip;
++  gboolean filtered_capture;
+   gboolean culling_inhibited;
+   gboolean clip_set = FALSE;
+ 
+@@ -3680,8 +3681,15 @@
+   if (CLUTTER_ACTOR_IN_DESTRUCTION (self))
+     return;
+ 
++  filtered_capture = (clutter_paint_context_get_paint_flags (paint_context) &
++                      CLUTTER_PAINT_FLAG_SCREENVEIL) != 0;
++  if (filtered_capture &&
++      !clutter_paint_context_allows_capture_actor (paint_context, self))
++    return;
++
+   priv = self->priv;
+-  priv->propagated_one_redraw = FALSE;
++  if (!filtered_capture)
++    priv->propagated_one_redraw = FALSE;
+ 
+   /* It's an important optimization that we consider painting of
+    * actors with 0 opacity to be a NOP... */
+@@ -3802,7 +3810,8 @@
+    * applications to notify when the value of the
+    * has_overlaps virtual changes.
+    */
+-  add_or_remove_flatten_effect (self);
++  if (!filtered_capture)
++    add_or_remove_flatten_effect (self);
+ 
+   /* We save the current paint volume so that the next time the
+    * actor queues a redraw we can constrain the redraw to just
+@@ -3832,7 +3841,7 @@
+    * actor position not the old.
+    */
+   culling_inhibited = priv->inhibit_culling_counter > 0;
+-  if (!culling_inhibited && !in_clone_paint ())
++  if (!filtered_capture && !culling_inhibited && !in_clone_paint ())
+     {
+       gboolean success;
+       gboolean should_cull_out = (clutter_paint_debug_flags &
+@@ -3854,7 +3863,8 @@
+         return;
+     }
+ 
+-  if (priv->effects == NULL)
++  /* effect บางตัวเก็บ texture จากรอบวาดจอจริง จึงข้าม effect ในรอบแชร์ */
++  if (filtered_capture || priv->effects == NULL)
+     priv->next_effect_to_paint = NULL;
+   else
+     priv->next_effect_to_paint =
+@@ -3869,7 +3879,8 @@
+    * paint run including all the effects so it's no longer dirty,
+    * unless a new redraw was queued up.
+    */
+-  priv->is_dirty = priv->propagated_one_redraw;
++  if (!filtered_capture)
++    priv->is_dirty = priv->propagated_one_redraw;
+ }
+ 
+ /**
+--- a/clutter/clutter/clutter-mutter.h
++++ b/clutter/clutter/clutter-mutter.h
+@@ -84,6 +84,12 @@
+ CLUTTER_EXPORT
+ void clutter_stage_clear_stage_views (ClutterStage *stage);
+ 
++/** clutter_stage_set_capture_actor_filter: (skip) */
++CLUTTER_EXPORT
++void clutter_stage_set_capture_actor_filter (ClutterStage              *stage,
++                                             ClutterCaptureActorFilter filter,
++                                             gpointer                  user_data);
++
+ CLUTTER_EXPORT
+ void clutter_stage_view_assign_next_scanout (ClutterStageView *stage_view,
+                                              CoglScanout      *scanout);
+--- a/clutter/clutter/clutter-paint-context-private.h
++++ b/clutter/clutter/clutter-paint-context-private.h
+@@ -33,4 +33,11 @@
+ const GArray *
+ clutter_paint_context_get_clip_frusta (ClutterPaintContext *paint_context);
+ 
++void clutter_paint_context_set_capture_actor_filter (ClutterPaintContext      *paint_context,
++                                                     ClutterCaptureActorFilter filter,
++                                                     gpointer                  user_data);
++
++gboolean clutter_paint_context_allows_capture_actor (ClutterPaintContext *paint_context,
++                                                      ClutterActor        *actor);
++
+ #endif /* CLUTTER_PAINT_CONTEXT_PRIVATE_H */
+--- a/clutter/clutter/clutter-paint-context.c
++++ b/clutter/clutter/clutter-paint-context.c
+@@ -24,6 +24,8 @@
+   grefcount ref_count;
+ 
+   ClutterPaintFlag paint_flags;
++  ClutterCaptureActorFilter capture_actor_filter;
++  gpointer capture_actor_filter_data;
+ 
+   GList *framebuffers;
+ 
+@@ -196,3 +198,22 @@
+ {
+   return paint_context->paint_flags;
+ }
++
++void
++clutter_paint_context_set_capture_actor_filter (ClutterPaintContext      *paint_context,
++                                               ClutterCaptureActorFilter filter,
++                                               gpointer                  user_data)
++{
++  paint_context->capture_actor_filter = filter;
++  paint_context->capture_actor_filter_data = user_data;
++}
++
++gboolean
++clutter_paint_context_allows_capture_actor (ClutterPaintContext *paint_context,
++                                           ClutterActor        *actor)
++{
++  /* หาก filter หายไป ให้ส่งภาพที่ล้างแล้วแทนการวาด actor โดยไม่กรอง */
++  return paint_context->capture_actor_filter &&
++         paint_context->capture_actor_filter (actor,
++                                               paint_context->capture_actor_filter_data);
++}
+--- a/clutter/clutter/clutter-paint-context.h
++++ b/clutter/clutter/clutter-paint-context.h
+@@ -28,6 +28,8 @@
+ #include "clutter-stage-view.h"
+ 
+ typedef struct _ClutterPaintContext ClutterPaintContext;
++typedef gboolean (*ClutterCaptureActorFilter) (ClutterActor *actor,
++                                               gpointer      user_data);
+ 
+ typedef enum _ClutterPaintFlag
+ {
+@@ -35,6 +37,7 @@
+   CLUTTER_PAINT_FLAG_NO_CURSORS = 1 << 0,
+   CLUTTER_PAINT_FLAG_FORCE_CURSORS = 1 << 1,
+   CLUTTER_PAINT_FLAG_CLEAR = 1 << 2,
++  CLUTTER_PAINT_FLAG_SCREENVEIL = 1 << 3,
+ } ClutterPaintFlag;
+ 
+ #define CLUTTER_TYPE_PAINT_CONTEXT (clutter_paint_context_get_type ())
+--- a/clutter/clutter/clutter-stage.c
++++ b/clutter/clutter/clutter-stage.c
+@@ -111,6 +111,8 @@
+   graphene_matrix_t inverse_projection;
+   graphene_matrix_t view;
+   float viewport[4];
++  ClutterCaptureActorFilter capture_actor_filter;
++  gpointer capture_actor_filter_data;
+ 
+   gchar *title;
+   ClutterActor *key_focused_actor;
+@@ -2911,6 +2913,15 @@
+ }
+ 
+ void
++clutter_stage_set_capture_actor_filter (ClutterStage              *stage,
++                                       ClutterCaptureActorFilter filter,
++                                       gpointer                  user_data)
++{
++  stage->priv->capture_actor_filter = filter;
++  stage->priv->capture_actor_filter_data = user_data;
++}
++
++void
+ clutter_stage_paint_to_framebuffer (ClutterStage                *stage,
+                                     CoglFramebuffer             *framebuffer,
+                                     const cairo_rectangle_int_t *rect,
+@@ -2935,6 +2946,11 @@
+                                                redraw_clip,
+                                                paint_flags);
+   cairo_region_destroy (redraw_clip);
++
++  if (paint_flags & CLUTTER_PAINT_FLAG_SCREENVEIL)
++    clutter_paint_context_set_capture_actor_filter (paint_context,
++                                                     priv->capture_actor_filter,
++                                                     priv->capture_actor_filter_data);
+ 
+   cogl_framebuffer_push_matrix (framebuffer);
+   cogl_framebuffer_set_projection_matrix (framebuffer, &priv->projection);
+@@ -2982,6 +2998,7 @@
+   CoglOffscreen *offscreen;
+   CoglFramebuffer *framebuffer;
+   CoglBitmap *bitmap;
++  gboolean read_ok;
+ 
+   texture_width = (int) roundf (rect->width * scale);
+   texture_height = (int) roundf (rect->height * scale);
+@@ -3002,7 +3019,10 @@
+   cogl_object_unref (texture);
+ 
+   if (!cogl_framebuffer_allocate (framebuffer, error))
+-    return FALSE;
++    {
++      g_object_unref (framebuffer);
++      return FALSE;
++    }
+ 
+   clutter_stage_paint_to_framebuffer (stage, framebuffer,
+                                       rect, scale, paint_flags);
+@@ -3013,15 +3033,19 @@
+                                      stride,
+                                      data);
+ 
+-  cogl_framebuffer_read_pixels_into_bitmap (framebuffer,
+-                                            0, 0,
+-                                            COGL_READ_PIXELS_COLOR_BUFFER,
+-                                            bitmap);
++  read_ok = cogl_framebuffer_read_pixels_into_bitmap (framebuffer,
++                                                      0, 0,
++                                                      COGL_READ_PIXELS_COLOR_BUFFER,
++                                                      bitmap);
+ 
+   cogl_object_unref (bitmap);
+   g_object_unref (framebuffer);
+ 
+-  return TRUE;
++  if (!read_ok)
++    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                         "Failed to read pixels from the capture framebuffer");
++
++  return read_ok;
+ }
+ 
+ /**
+--- a/meson.build
++++ b/meson.build
+@@ -1,6 +1,7 @@
+-project('mutter', 'c',
++project('mutter', 'c', 'cpp',
+   version: '42.9',
+   meson_version: '>= 0.55.0',
++  default_options: ['cpp_std=c++17'],
+   license: 'GPLv2+'
+ )
+ 
+--- a/src/backends/meta-screen-cast-monitor-stream-src.c
++++ b/src/backends/meta-screen-cast-monitor-stream-src.c
+@@ -32,10 +32,14 @@
+ #include "backends/meta-monitor.h"
+ #include "backends/meta-screen-cast-monitor-stream.h"
+ #include "backends/meta-screen-cast-session.h"
++#include "backends/screenveil/meta-screenveil.h"
+ #include "backends/meta-stage-private.h"
+ #include "clutter/clutter.h"
+ #include "clutter/clutter-mutter.h"
+ #include "core/boxes-private.h"
++#include "meta/compositor-mutter.h"
++#include "meta/meta-context.h"
++#include "meta/util.h"
+ 
+ struct _MetaScreenCastMonitorStreamSrc
+ {
+@@ -43,18 +47,23 @@
+ 
+   gboolean cursor_bitmap_invalid;
+   gboolean hw_cursor_inhibited;
++  gboolean direct_scanout_inhibited;
+ 
+   GList *watches;
+ 
+   gulong position_invalidated_handler_id;
+   gulong cursor_changed_handler_id;
+   gulong stage_prepare_frame_handler_id;
++  gulong monitors_changed_handler_id;
+ 
+   guint maybe_record_idle_id;
+ };
+ 
+ static void
+ hw_cursor_inhibitor_iface_init (MetaHwCursorInhibitorInterface *iface);
++
++static MetaBackend *
++get_backend (MetaScreenCastMonitorStreamSrc *monitor_src);
+ 
+ G_DEFINE_TYPE_WITH_CODE (MetaScreenCastMonitorStreamSrc,
+                          meta_screen_cast_monitor_stream_src,
+@@ -120,6 +129,13 @@
+ }
+ 
+ static gboolean
++can_record (MetaScreenCastMonitorStreamSrc *monitor_src)
++{
++  return !meta_is_wayland_compositor () ||
++         meta_screenveil_is_ready (get_backend (monitor_src));
++}
++
++static gboolean
+ maybe_record_frame_on_idle (gpointer user_data)
+ {
+   MetaScreenCastMonitorStreamSrc *monitor_src =
+@@ -128,6 +144,9 @@
+   MetaScreenCastRecordFlag flags;
+ 
+   monitor_src->maybe_record_idle_id = 0;
++
++  if (!can_record (monitor_src))
++    return G_SOURCE_REMOVE;
+ 
+   flags = META_SCREEN_CAST_RECORD_FLAG_NONE;
+   meta_screen_cast_stream_src_maybe_record_frame (src, flags);
+@@ -145,7 +164,7 @@
+     META_SCREEN_CAST_MONITOR_STREAM_SRC (user_data);
+   MetaScreenCastStreamSrc *src = META_SCREEN_CAST_STREAM_SRC (monitor_src);
+ 
+-  if (monitor_src->maybe_record_idle_id)
++  if (monitor_src->maybe_record_idle_id || !can_record (monitor_src))
+     return;
+ 
+   monitor_src->maybe_record_idle_id = g_idle_add (maybe_record_frame_on_idle,
+@@ -170,6 +189,13 @@
+ 
+   if (!clutter_stage_view_peek_scanout (view))
+     return;
++
++  if (meta_is_wayland_compositor ())
++    {
++      /* Compose a separate capture even if a scanout was already assigned. */
++      stage_painted (stage, view, paint_context, user_data);
++      return;
++    }
+ 
+   flags = META_SCREEN_CAST_RECORD_FLAG_DMABUF_ONLY;
+   meta_screen_cast_stream_src_maybe_record_frame (src, flags);
+@@ -256,6 +282,9 @@
+   MetaScreenCastStreamSrc *src = META_SCREEN_CAST_STREAM_SRC (monitor_src);
+   MetaScreenCastRecordFlag flags;
+ 
++  if (!can_record (monitor_src))
++    return;
++
+   if (is_redraw_queued (monitor_src))
+     return;
+ 
+@@ -417,6 +446,19 @@
+   MetaScreenCastStream *stream;
+ 
+   stream = meta_screen_cast_stream_src_get_stream (src);
++
++  if (meta_is_wayland_compositor ())
++    {
++      MetaDisplay *display =
++        meta_context_get_display (meta_backend_get_context (backend));
++
++      if (display)
++        {
++          meta_disable_unredirect_for_display (display);
++          monitor_src->direct_scanout_inhibited = TRUE;
++        }
++      meta_screenveil_stream_started (backend);
++    }
+ 
+   switch (meta_screen_cast_stream_get_cursor_mode (stream))
+     {
+@@ -444,9 +486,9 @@
+     }
+ 
+   reattach_watches (monitor_src);
+-  g_signal_connect_object (monitor_manager, "monitors-changed-internal",
+-                           G_CALLBACK (on_monitors_changed),
+-                           monitor_src, 0);
++  monitor_src->monitors_changed_handler_id =
++    g_signal_connect_object (monitor_manager, "monitors-changed-internal",
++                             G_CALLBACK (on_monitors_changed), monitor_src, 0);
+ 
+   clutter_actor_queue_redraw (CLUTTER_ACTOR (get_stage (monitor_src)));
+ }
+@@ -458,6 +500,8 @@
+     META_SCREEN_CAST_MONITOR_STREAM_SRC (src);
+   MetaScreenCastStream *stream = meta_screen_cast_stream_src_get_stream (src);
+   MetaBackend *backend = get_backend (monitor_src);
++  MetaMonitorManager *monitor_manager =
++    meta_backend_get_monitor_manager (backend);
+   MetaCursorTracker *cursor_tracker = meta_backend_get_cursor_tracker (backend);
+   ClutterStage *stage;
+   MetaStage *meta_stage;
+@@ -465,6 +509,9 @@
+ 
+   stage = get_stage (monitor_src);
+   meta_stage = META_STAGE (stage);
++
++  g_clear_signal_handler (&monitor_src->monitors_changed_handler_id,
++                          monitor_manager);
+ 
+   for (l = monitor_src->watches; l; l = l->next)
+     {
+@@ -486,6 +533,19 @@
+ 
+   g_clear_handle_id (&monitor_src->maybe_record_idle_id, g_source_remove);
+ 
++  if (meta_is_wayland_compositor ())
++    meta_screenveil_stream_stopped (backend);
++
++  if (monitor_src->direct_scanout_inhibited)
++    {
++      MetaDisplay *display =
++        meta_context_get_display (meta_backend_get_context (backend));
++
++      if (display)
++        meta_enable_unredirect_for_display (display);
++      monitor_src->direct_scanout_inhibited = FALSE;
++    }
++
+   switch (meta_screen_cast_stream_get_cursor_mode (stream))
+     {
+     case META_SCREEN_CAST_CURSOR_MODE_METADATA:
+@@ -496,4 +556,36 @@
+       break;
+     }
++}
++
++static gboolean
++prepare_capture (MetaScreenCastMonitorStreamSrc *monitor_src,
++                 const MetaRectangle            *layout,
++                 float                           scale,
++                 int                             width,
++                 int                             height,
++                 ClutterPaintFlag               *paint_flags,
++                 GError                        **error)
++{
++  if (!meta_is_wayland_compositor ())
++    return TRUE;
++
++  if (!can_record (monitor_src))
++    {
++      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK,
++                           "ScreenVeil rules are not available");
++      return FALSE;
++    }
++
++  if (width != (int) roundf (layout->width * scale) ||
++      height != (int) roundf (layout->height * scale))
++    {
++      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                           "ScreenVeil capture size changed");
++      return FALSE;
++    }
++
++  *paint_flags |= CLUTTER_PAINT_FLAG_SCREENVEIL;
++
++  return TRUE;
+ }
+ 
+@@ -522,6 +614,18 @@
+     scale = meta_logical_monitor_get_scale (logical_monitor);
+   else
+     scale = 1.0;
++
++  if (!prepare_capture (monitor_src, &logical_monitor->rect, scale,
++                        width, height, &paint_flags, error))
++    return FALSE;
++
++  if ((paint_flags & CLUTTER_PAINT_FLAG_SCREENVEIL) &&
++      (stride <= 0 || stride / 4 < width))
++    {
++      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                           "Invalid ScreenVeil CPU capture stride");
++      return FALSE;
++    }
+ 
+   switch (meta_screen_cast_stream_get_cursor_mode (stream))
+     {
+@@ -568,6 +672,16 @@
+     view_scale = meta_logical_monitor_get_scale (logical_monitor);
+   else
+     view_scale = 1.0;
++
++  if (!prepare_capture (monitor_src, &logical_monitor_layout, view_scale,
++                        cogl_framebuffer_get_width (framebuffer),
++                        cogl_framebuffer_get_height (framebuffer),
++                        &paint_flags, error))
++    return FALSE;
++
++  if (meta_is_wayland_compositor () &&
++      !cogl_framebuffer_allocate (framebuffer, error))
++    return FALSE;
+ 
+   switch (meta_screen_cast_stream_get_cursor_mode (stream))
+     {
+--- a/src/compositor/meta-surface-actor.c
++++ b/src/compositor/meta-surface-actor.c
+@@ -19,6 +19,7 @@
+ 
+ #include "compositor/meta-surface-actor.h"
+ 
++#include "backends/screenveil/meta-screenveil.h"
+ #include "clutter/clutter.h"
+ #include "compositor/clutter-utils.h"
+ #include "compositor/meta-cullable.h"
+@@ -73,6 +74,22 @@
+   /* Fail if we have any mapped clones. */
+   if (clutter_actor_has_mapped_clones (actor))
+     return NULL;
++
++  /* A concealed foreground window may leave the surface visible in a capture. */
++  if (priv->unobscured_region && clutter_actor_is_mapped (actor))
++    {
++      MetaBackend *backend = meta_get_backend ();
++
++      if (meta_screenveil_has_active_capture (backend))
++        {
++          MetaWindowActor *window_actor = meta_window_actor_from_actor (actor);
++          MetaWindow *window =
++            window_actor ? meta_window_actor_get_meta_window (window_actor) : NULL;
++
++          if (window && !meta_screenveil_should_hide_window (backend, window))
++            return NULL;
++        }
++    }
+ 
+   return priv->unobscured_region;
+ }
+@@ -508,6 +525,9 @@
+       *unobscurred_fraction = CLAMP (intersection_size / bounds_size, 0, 1);
+       return FALSE;
+     }
++
++  if (unobscurred_fraction)
++    *unobscurred_fraction = 1.0f;
+ 
+   return !clutter_actor_is_effectively_on_stage_view (CLUTTER_ACTOR (self),
+                                                       stage_view);
+--- a/src/compositor/meta-window-group.c
++++ b/src/compositor/meta-window-group.c
+@@ -65,6 +65,15 @@
+   cairo_rectangle_int_t visible_rect;
+   int paint_x_origin, paint_y_origin;
+   int screen_width, screen_height;
++
++  if (clutter_paint_context_get_paint_flags (paint_context) &
++      CLUTTER_PAINT_FLAG_SCREENVEIL)
++    {
++      /* หน้าต่างที่ถูกข้ามในภาพแชร์ต้องไม่บัง actor ด้านหลัง */
++      meta_cullable_reset_culling (META_CULLABLE (window_group));
++      parent_actor_class->paint (actor, paint_context);
++      return;
++    }
+ 
+   redraw_clip = clutter_paint_context_get_redraw_clip (paint_context);
+   if (!redraw_clip)
+--- a/src/core/meta-context.c
++++ b/src/core/meta-context.c
+@@ -26,6 +26,8 @@
+ #include <sys/resource.h>
+ 
+ #include "backends/meta-backend-private.h"
++#include "backends/screenveil/meta-screenveil.h"
++#include "clutter/clutter-mutter.h"
+ #include "compositor/meta-plugin-manager.h"
+ #include "core/display-private.h"
+ #include "core/prefs-private.h"
+@@ -409,6 +411,17 @@
+     {
+       priv->state = META_CONTEXT_STATE_TERMINATED;
+       return FALSE;
++    }
++
++  if (meta_context_get_compositor_type (context) == META_COMPOSITOR_TYPE_WAYLAND)
++    {
++      ClutterStage *stage =
++        CLUTTER_STAGE (meta_backend_get_stage (priv->backend));
++
++      meta_screenveil_start (priv->backend);
++      clutter_stage_set_capture_actor_filter (stage,
++                                              meta_screenveil_allow_actor,
++                                              priv->backend);
+     }
+ 
+   priv->main_loop = g_main_loop_new (NULL, FALSE);
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -243,6 +243,11 @@
+   'backends/meta-settings.c',
+   'backends/meta-settings-private.h',
+   'backends/meta-stage.c',
++  'backends/screenveil/meta-screenveil.c',
++  'backends/screenveil/meta-screenveil.h',
++  'backends/screenveil/screenveil-bridge.cpp',
++  'backends/screenveil/screenveil-bridge.h',
++  'backends/screenveil/screenveil-rules.hpp',
+   'backends/meta-stage-impl.c',
+   'backends/meta-stage-impl-private.h',
+   'backends/meta-stage-private.h',

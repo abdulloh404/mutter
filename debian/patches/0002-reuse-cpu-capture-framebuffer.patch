@@ -1,0 +1,142 @@
+--- a/src/backends/meta-screen-cast-monitor-stream-src.c
++++ b/src/backends/meta-screen-cast-monitor-stream-src.c
+@@ -44,6 +44,7 @@
+ struct _MetaScreenCastMonitorStreamSrc
+ {
+   MetaScreenCastStreamSrc parent;
++  CoglFramebuffer *cpu_capture_framebuffer;
+ 
+   gboolean cursor_bitmap_invalid;
+   gboolean hw_cursor_inhibited;
+@@ -520,6 +521,7 @@
+       meta_stage_remove_watch (meta_stage, watch);
+     }
+   g_clear_pointer (&monitor_src->watches, g_list_free);
++  g_clear_object (&monitor_src->cpu_capture_framebuffer);
+ 
+   if (monitor_src->hw_cursor_inhibited)
+     uninhibit_hw_cursor (monitor_src);
+@@ -589,6 +591,86 @@
+   return TRUE;
+ }
+ 
++static CoglFramebuffer *
++get_cpu_capture_framebuffer (MetaScreenCastMonitorStreamSrc *monitor_src,
++                             CoglContext                    *cogl_context,
++                             int                             width,
++                             int                             height,
++                             GError                        **error)
++{
++  CoglFramebuffer *framebuffer = monitor_src->cpu_capture_framebuffer;
++  CoglTexture2D *texture;
++
++  if (framebuffer &&
++      cogl_framebuffer_get_width (framebuffer) == width &&
++      cogl_framebuffer_get_height (framebuffer) == height)
++    return framebuffer;
++
++  g_clear_object (&monitor_src->cpu_capture_framebuffer);
++
++  texture = cogl_texture_2d_new_with_size (cogl_context, width, height);
++  if (!texture)
++    {
++      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                   "Failed to create a %dx%d capture texture", width, height);
++      return NULL;
++    }
++
++  framebuffer = COGL_FRAMEBUFFER (
++    cogl_offscreen_new_with_texture (COGL_TEXTURE (texture)));
++  cogl_object_unref (texture);
++
++  if (!cogl_framebuffer_allocate (framebuffer, error))
++    {
++      g_object_unref (framebuffer);
++      return NULL;
++    }
++
++  monitor_src->cpu_capture_framebuffer = framebuffer;
++  return framebuffer;
++}
++
++static gboolean
++record_filtered_to_buffer (MetaScreenCastMonitorStreamSrc *monitor_src,
++                           ClutterStage                   *stage,
++                           const MetaRectangle            *layout,
++                           float                           scale,
++                           int                             width,
++                           int                             height,
++                           int                             stride,
++                           uint8_t                        *data,
++                           ClutterPaintFlag                paint_flags,
++                           GError                        **error)
++{
++  ClutterBackend *clutter_backend = clutter_get_default_backend ();
++  CoglContext *cogl_context =
++    clutter_backend_get_cogl_context (clutter_backend);
++  CoglFramebuffer *framebuffer;
++  CoglBitmap *bitmap;
++  gboolean read_ok;
++
++  framebuffer = get_cpu_capture_framebuffer (monitor_src, cogl_context,
++                                             width, height, error);
++  if (!framebuffer)
++    return FALSE;
++
++  /* Paint a fresh filtered frame before every readback into the stream buffer. */
++  clutter_stage_paint_to_framebuffer (stage, framebuffer, layout, scale,
++                                      paint_flags);
++  bitmap = cogl_bitmap_new_for_data (cogl_context, width, height,
++                                     CLUTTER_CAIRO_FORMAT_ARGB32, stride, data);
++  read_ok = cogl_framebuffer_read_pixels_into_bitmap (framebuffer, 0, 0,
++                                                      COGL_READ_PIXELS_COLOR_BUFFER,
++                                                      bitmap);
++  cogl_object_unref (bitmap);
++
++  if (!read_ok)
++    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
++                         "Failed to read pixels from the capture framebuffer");
++
++  return read_ok;
++}
++
+ static gboolean
+ meta_screen_cast_monitor_stream_src_record_to_buffer (MetaScreenCastStreamSrc  *src,
+                                                       int                       width,
+@@ -637,6 +719,11 @@
+       paint_flags |= CLUTTER_PAINT_FLAG_FORCE_CURSORS;
+       break;
+     }
++
++  if (paint_flags & CLUTTER_PAINT_FLAG_SCREENVEIL)
++    return record_filtered_to_buffer (monitor_src, stage, &logical_monitor->rect,
++                                      scale, width, height, stride, data,
++                                      paint_flags, error);
+ 
+   if (!clutter_stage_paint_to_buffer (stage, &logical_monitor->rect, scale,
+                                       data,
+@@ -859,10 +946,24 @@
+ }
+ 
+ static void
++meta_screen_cast_monitor_stream_src_finalize (GObject *object)
++{
++  MetaScreenCastMonitorStreamSrc *monitor_src =
++    META_SCREEN_CAST_MONITOR_STREAM_SRC (object);
++
++  g_clear_object (&monitor_src->cpu_capture_framebuffer);
++
++  G_OBJECT_CLASS (meta_screen_cast_monitor_stream_src_parent_class)->finalize (object);
++}
++
++static void
+ meta_screen_cast_monitor_stream_src_class_init (MetaScreenCastMonitorStreamSrcClass *klass)
+ {
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+   MetaScreenCastStreamSrcClass *src_class =
+     META_SCREEN_CAST_STREAM_SRC_CLASS (klass);
++
++  object_class->finalize = meta_screen_cast_monitor_stream_src_finalize;
+ 
+   src_class->get_specs = meta_screen_cast_monitor_stream_src_get_specs;
+   src_class->enable = meta_screen_cast_monitor_stream_src_enable;

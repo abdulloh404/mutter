@@ -32,29 +32,39 @@
 #include "backends/meta-monitor.h"
 #include "backends/meta-screen-cast-monitor-stream.h"
 #include "backends/meta-screen-cast-session.h"
+#include "backends/screenveil/meta-screenveil.h"
 #include "backends/meta-stage-private.h"
 #include "clutter/clutter.h"
 #include "clutter/clutter-mutter.h"
 #include "core/boxes-private.h"
+#include "meta/compositor-mutter.h"
+#include "meta/meta-context.h"
+#include "meta/util.h"
 
 struct _MetaScreenCastMonitorStreamSrc
 {
   MetaScreenCastStreamSrc parent;
+  CoglFramebuffer *cpu_capture_framebuffer;
 
   gboolean cursor_bitmap_invalid;
   gboolean hw_cursor_inhibited;
+  gboolean direct_scanout_inhibited;
 
   GList *watches;
 
   gulong position_invalidated_handler_id;
   gulong cursor_changed_handler_id;
   gulong stage_prepare_frame_handler_id;
+  gulong monitors_changed_handler_id;
 
   guint maybe_record_idle_id;
 };
 
 static void
 hw_cursor_inhibitor_iface_init (MetaHwCursorInhibitorInterface *iface);
+
+static MetaBackend *
+get_backend (MetaScreenCastMonitorStreamSrc *monitor_src);
 
 G_DEFINE_TYPE_WITH_CODE (MetaScreenCastMonitorStreamSrc,
                          meta_screen_cast_monitor_stream_src,
@@ -120,6 +130,13 @@ meta_screen_cast_monitor_stream_src_get_specs (MetaScreenCastStreamSrc *src,
 }
 
 static gboolean
+can_record (MetaScreenCastMonitorStreamSrc *monitor_src)
+{
+  return !meta_is_wayland_compositor () ||
+         meta_screenveil_is_ready (get_backend (monitor_src));
+}
+
+static gboolean
 maybe_record_frame_on_idle (gpointer user_data)
 {
   MetaScreenCastMonitorStreamSrc *monitor_src =
@@ -128,6 +145,9 @@ maybe_record_frame_on_idle (gpointer user_data)
   MetaScreenCastRecordFlag flags;
 
   monitor_src->maybe_record_idle_id = 0;
+
+  if (!can_record (monitor_src))
+    return G_SOURCE_REMOVE;
 
   flags = META_SCREEN_CAST_RECORD_FLAG_NONE;
   meta_screen_cast_stream_src_maybe_record_frame (src, flags);
@@ -145,7 +165,7 @@ stage_painted (MetaStage           *stage,
     META_SCREEN_CAST_MONITOR_STREAM_SRC (user_data);
   MetaScreenCastStreamSrc *src = META_SCREEN_CAST_STREAM_SRC (monitor_src);
 
-  if (monitor_src->maybe_record_idle_id)
+  if (monitor_src->maybe_record_idle_id || !can_record (monitor_src))
     return;
 
   monitor_src->maybe_record_idle_id = g_idle_add (maybe_record_frame_on_idle,
@@ -170,6 +190,13 @@ before_stage_painted (MetaStage           *stage,
 
   if (!clutter_stage_view_peek_scanout (view))
     return;
+
+  if (meta_is_wayland_compositor ())
+    {
+      /* Compose a separate capture even if a scanout was already assigned. */
+      stage_painted (stage, view, paint_context, user_data);
+      return;
+    }
 
   flags = META_SCREEN_CAST_RECORD_FLAG_DMABUF_ONLY;
   meta_screen_cast_stream_src_maybe_record_frame (src, flags);
@@ -255,6 +282,9 @@ sync_cursor_state (MetaScreenCastMonitorStreamSrc *monitor_src)
 {
   MetaScreenCastStreamSrc *src = META_SCREEN_CAST_STREAM_SRC (monitor_src);
   MetaScreenCastRecordFlag flags;
+
+  if (!can_record (monitor_src))
+    return;
 
   if (is_redraw_queued (monitor_src))
     return;
@@ -418,6 +448,19 @@ meta_screen_cast_monitor_stream_src_enable (MetaScreenCastStreamSrc *src)
 
   stream = meta_screen_cast_stream_src_get_stream (src);
 
+  if (meta_is_wayland_compositor ())
+    {
+      MetaDisplay *display =
+        meta_context_get_display (meta_backend_get_context (backend));
+
+      if (display)
+        {
+          meta_disable_unredirect_for_display (display);
+          monitor_src->direct_scanout_inhibited = TRUE;
+        }
+      meta_screenveil_stream_started (backend);
+    }
+
   switch (meta_screen_cast_stream_get_cursor_mode (stream))
     {
     case META_SCREEN_CAST_CURSOR_MODE_METADATA:
@@ -444,9 +487,9 @@ meta_screen_cast_monitor_stream_src_enable (MetaScreenCastStreamSrc *src)
     }
 
   reattach_watches (monitor_src);
-  g_signal_connect_object (monitor_manager, "monitors-changed-internal",
-                           G_CALLBACK (on_monitors_changed),
-                           monitor_src, 0);
+  monitor_src->monitors_changed_handler_id =
+    g_signal_connect_object (monitor_manager, "monitors-changed-internal",
+                             G_CALLBACK (on_monitors_changed), monitor_src, 0);
 
   clutter_actor_queue_redraw (CLUTTER_ACTOR (get_stage (monitor_src)));
 }
@@ -458,6 +501,8 @@ meta_screen_cast_monitor_stream_src_disable (MetaScreenCastStreamSrc *src)
     META_SCREEN_CAST_MONITOR_STREAM_SRC (src);
   MetaScreenCastStream *stream = meta_screen_cast_stream_src_get_stream (src);
   MetaBackend *backend = get_backend (monitor_src);
+  MetaMonitorManager *monitor_manager =
+    meta_backend_get_monitor_manager (backend);
   MetaCursorTracker *cursor_tracker = meta_backend_get_cursor_tracker (backend);
   ClutterStage *stage;
   MetaStage *meta_stage;
@@ -466,6 +511,9 @@ meta_screen_cast_monitor_stream_src_disable (MetaScreenCastStreamSrc *src)
   stage = get_stage (monitor_src);
   meta_stage = META_STAGE (stage);
 
+  g_clear_signal_handler (&monitor_src->monitors_changed_handler_id,
+                          monitor_manager);
+
   for (l = monitor_src->watches; l; l = l->next)
     {
       MetaStageWatch *watch = l->data;
@@ -473,6 +521,7 @@ meta_screen_cast_monitor_stream_src_disable (MetaScreenCastStreamSrc *src)
       meta_stage_remove_watch (meta_stage, watch);
     }
   g_clear_pointer (&monitor_src->watches, g_list_free);
+  g_clear_object (&monitor_src->cpu_capture_framebuffer);
 
   if (monitor_src->hw_cursor_inhibited)
     uninhibit_hw_cursor (monitor_src);
@@ -486,6 +535,19 @@ meta_screen_cast_monitor_stream_src_disable (MetaScreenCastStreamSrc *src)
 
   g_clear_handle_id (&monitor_src->maybe_record_idle_id, g_source_remove);
 
+  if (meta_is_wayland_compositor ())
+    meta_screenveil_stream_stopped (backend);
+
+  if (monitor_src->direct_scanout_inhibited)
+    {
+      MetaDisplay *display =
+        meta_context_get_display (meta_backend_get_context (backend));
+
+      if (display)
+        meta_enable_unredirect_for_display (display);
+      monitor_src->direct_scanout_inhibited = FALSE;
+    }
+
   switch (meta_screen_cast_stream_get_cursor_mode (stream))
     {
     case META_SCREEN_CAST_CURSOR_MODE_METADATA:
@@ -495,6 +557,118 @@ meta_screen_cast_monitor_stream_src_disable (MetaScreenCastStreamSrc *src)
     case META_SCREEN_CAST_CURSOR_MODE_HIDDEN:
       break;
     }
+}
+
+static gboolean
+prepare_capture (MetaScreenCastMonitorStreamSrc *monitor_src,
+                 const MetaRectangle            *layout,
+                 float                           scale,
+                 int                             width,
+                 int                             height,
+                 ClutterPaintFlag               *paint_flags,
+                 GError                        **error)
+{
+  if (!meta_is_wayland_compositor ())
+    return TRUE;
+
+  if (!can_record (monitor_src))
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK,
+                           "ScreenVeil rules are not available");
+      return FALSE;
+    }
+
+  if (width != (int) roundf (layout->width * scale) ||
+      height != (int) roundf (layout->height * scale))
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                           "ScreenVeil capture size changed");
+      return FALSE;
+    }
+
+  *paint_flags |= CLUTTER_PAINT_FLAG_SCREENVEIL;
+
+  return TRUE;
+}
+
+static CoglFramebuffer *
+get_cpu_capture_framebuffer (MetaScreenCastMonitorStreamSrc *monitor_src,
+                             CoglContext                    *cogl_context,
+                             int                             width,
+                             int                             height,
+                             GError                        **error)
+{
+  CoglFramebuffer *framebuffer = monitor_src->cpu_capture_framebuffer;
+  CoglTexture2D *texture;
+
+  if (framebuffer &&
+      cogl_framebuffer_get_width (framebuffer) == width &&
+      cogl_framebuffer_get_height (framebuffer) == height)
+    return framebuffer;
+
+  g_clear_object (&monitor_src->cpu_capture_framebuffer);
+
+  texture = cogl_texture_2d_new_with_size (cogl_context, width, height);
+  if (!texture)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   "Failed to create a %dx%d capture texture", width, height);
+      return NULL;
+    }
+
+  framebuffer = COGL_FRAMEBUFFER (
+    cogl_offscreen_new_with_texture (COGL_TEXTURE (texture)));
+  cogl_object_unref (texture);
+
+  if (!cogl_framebuffer_allocate (framebuffer, error))
+    {
+      g_object_unref (framebuffer);
+      return NULL;
+    }
+
+  monitor_src->cpu_capture_framebuffer = framebuffer;
+  return framebuffer;
+}
+
+static gboolean
+record_filtered_to_buffer (MetaScreenCastMonitorStreamSrc *monitor_src,
+                           ClutterStage                   *stage,
+                           const MetaRectangle            *layout,
+                           float                           scale,
+                           int                             width,
+                           int                             height,
+                           int                             stride,
+                           uint8_t                        *data,
+                           ClutterPaintFlag                paint_flags,
+                           GError                        **error)
+{
+  ClutterBackend *clutter_backend = clutter_get_default_backend ();
+  CoglContext *cogl_context =
+    clutter_backend_get_cogl_context (clutter_backend);
+  CoglFramebuffer *framebuffer;
+  CoglBitmap *bitmap;
+  gboolean read_ok;
+
+  framebuffer = get_cpu_capture_framebuffer (monitor_src, cogl_context,
+                                             width, height, error);
+  if (!framebuffer)
+    return FALSE;
+
+  /* Paint a fresh filtered frame before every readback into the stream buffer. */
+  clutter_stage_paint_to_framebuffer (stage, framebuffer, layout, scale,
+                                      paint_flags);
+  bitmap = cogl_bitmap_new_for_data (cogl_context, width, height,
+                                     CLUTTER_CAIRO_FORMAT_ARGB32, stride, data);
+  read_ok = cogl_framebuffer_read_pixels_into_bitmap (framebuffer, 0, 0,
+                                                      COGL_READ_PIXELS_COLOR_BUFFER,
+                                                      bitmap);
+  cogl_object_unref (bitmap);
+
+  if (!read_ok)
+    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                         "Failed to read pixels from the capture framebuffer");
+
+  return read_ok;
 }
 
 static gboolean
@@ -523,6 +697,18 @@ meta_screen_cast_monitor_stream_src_record_to_buffer (MetaScreenCastStreamSrc  *
   else
     scale = 1.0;
 
+  if (!prepare_capture (monitor_src, &logical_monitor->rect, scale,
+                        width, height, &paint_flags, error))
+    return FALSE;
+
+  if ((paint_flags & CLUTTER_PAINT_FLAG_SCREENVEIL) &&
+      (stride <= 0 || stride / 4 < width))
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                           "Invalid ScreenVeil CPU capture stride");
+      return FALSE;
+    }
+
   switch (meta_screen_cast_stream_get_cursor_mode (stream))
     {
     case META_SCREEN_CAST_CURSOR_MODE_METADATA:
@@ -533,6 +719,11 @@ meta_screen_cast_monitor_stream_src_record_to_buffer (MetaScreenCastStreamSrc  *
       paint_flags |= CLUTTER_PAINT_FLAG_FORCE_CURSORS;
       break;
     }
+
+  if (paint_flags & CLUTTER_PAINT_FLAG_SCREENVEIL)
+    return record_filtered_to_buffer (monitor_src, stage, &logical_monitor->rect,
+                                      scale, width, height, stride, data,
+                                      paint_flags, error);
 
   if (!clutter_stage_paint_to_buffer (stage, &logical_monitor->rect, scale,
                                       data,
@@ -568,6 +759,16 @@ meta_screen_cast_monitor_stream_src_record_to_framebuffer (MetaScreenCastStreamS
     view_scale = meta_logical_monitor_get_scale (logical_monitor);
   else
     view_scale = 1.0;
+
+  if (!prepare_capture (monitor_src, &logical_monitor_layout, view_scale,
+                        cogl_framebuffer_get_width (framebuffer),
+                        cogl_framebuffer_get_height (framebuffer),
+                        &paint_flags, error))
+    return FALSE;
+
+  if (meta_is_wayland_compositor () &&
+      !cogl_framebuffer_allocate (framebuffer, error))
+    return FALSE;
 
   switch (meta_screen_cast_stream_get_cursor_mode (stream))
     {
@@ -745,10 +946,24 @@ meta_screen_cast_monitor_stream_src_init (MetaScreenCastMonitorStreamSrc *monito
 }
 
 static void
+meta_screen_cast_monitor_stream_src_finalize (GObject *object)
+{
+  MetaScreenCastMonitorStreamSrc *monitor_src =
+    META_SCREEN_CAST_MONITOR_STREAM_SRC (object);
+
+  g_clear_object (&monitor_src->cpu_capture_framebuffer);
+
+  G_OBJECT_CLASS (meta_screen_cast_monitor_stream_src_parent_class)->finalize (object);
+}
+
+static void
 meta_screen_cast_monitor_stream_src_class_init (MetaScreenCastMonitorStreamSrcClass *klass)
 {
+  GObjectClass *object_class = G_OBJECT_CLASS (klass);
   MetaScreenCastStreamSrcClass *src_class =
     META_SCREEN_CAST_STREAM_SRC_CLASS (klass);
+
+  object_class->finalize = meta_screen_cast_monitor_stream_src_finalize;
 
   src_class->get_specs = meta_screen_cast_monitor_stream_src_get_specs;
   src_class->enable = meta_screen_cast_monitor_stream_src_enable;

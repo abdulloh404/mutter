@@ -33,4 +33,11 @@ CoglFramebuffer * clutter_paint_context_get_base_framebuffer (ClutterPaintContex
 const GArray *
 clutter_paint_context_get_clip_frusta (ClutterPaintContext *paint_context);
 
+void clutter_paint_context_set_capture_actor_filter (ClutterPaintContext      *paint_context,
+                                                     ClutterCaptureActorFilter filter,
+                                                     gpointer                  user_data);
+
+gboolean clutter_paint_context_allows_capture_actor (ClutterPaintContext *paint_context,
+                                                      ClutterActor        *actor);
+
 #endif /* CLUTTER_PAINT_CONTEXT_PRIVATE_H */

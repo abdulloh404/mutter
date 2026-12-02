@@ -24,6 +24,8 @@ struct _ClutterPaintContext
   grefcount ref_count;
 
   ClutterPaintFlag paint_flags;
+  ClutterCaptureActorFilter capture_actor_filter;
+  gpointer capture_actor_filter_data;
 
   GList *framebuffers;
 
@@ -195,4 +197,23 @@ ClutterPaintFlag
 clutter_paint_context_get_paint_flags (ClutterPaintContext *paint_context)
 {
   return paint_context->paint_flags;
+}
+
+void
+clutter_paint_context_set_capture_actor_filter (ClutterPaintContext      *paint_context,
+                                               ClutterCaptureActorFilter filter,
+                                               gpointer                  user_data)
+{
+  paint_context->capture_actor_filter = filter;
+  paint_context->capture_actor_filter_data = user_data;
+}
+
+gboolean
+clutter_paint_context_allows_capture_actor (ClutterPaintContext *paint_context,
+                                           ClutterActor        *actor)
+{
+  /* หาก filter หายไป ให้ส่งภาพที่ล้างแล้วแทนการวาด actor โดยไม่กรอง */
+  return paint_context->capture_actor_filter &&
+         paint_context->capture_actor_filter (actor,
+                                               paint_context->capture_actor_filter_data);
 }

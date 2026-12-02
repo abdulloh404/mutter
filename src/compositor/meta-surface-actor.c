@@ -19,6 +19,7 @@
 
 #include "compositor/meta-surface-actor.h"
 
+#include "backends/screenveil/meta-screenveil.h"
 #include "clutter/clutter.h"
 #include "compositor/clutter-utils.h"
 #include "compositor/meta-cullable.h"
@@ -73,6 +74,22 @@ effective_unobscured_region (MetaSurfaceActor *surface_actor)
   /* Fail if we have any mapped clones. */
   if (clutter_actor_has_mapped_clones (actor))
     return NULL;
+
+  /* A concealed foreground window may leave the surface visible in a capture. */
+  if (priv->unobscured_region && clutter_actor_is_mapped (actor))
+    {
+      MetaBackend *backend = meta_get_backend ();
+
+      if (meta_screenveil_has_active_capture (backend))
+        {
+          MetaWindowActor *window_actor = meta_window_actor_from_actor (actor);
+          MetaWindow *window =
+            window_actor ? meta_window_actor_get_meta_window (window_actor) : NULL;
+
+          if (window && !meta_screenveil_should_hide_window (backend, window))
+            return NULL;
+        }
+    }
 
   return priv->unobscured_region;
 }
@@ -508,6 +525,9 @@ meta_surface_actor_is_obscured_on_stage_view (MetaSurfaceActor *self,
       *unobscurred_fraction = CLAMP (intersection_size / bounds_size, 0, 1);
       return FALSE;
     }
+
+  if (unobscurred_fraction)
+    *unobscurred_fraction = 1.0f;
 
   return !clutter_actor_is_effectively_on_stage_view (CLUTTER_ACTOR (self),
                                                       stage_view);
