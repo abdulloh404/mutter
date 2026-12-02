@@ -669,6 +669,8 @@ if have_native_backend
   mutter_sources += [
     'backends/native/dbus-utils.c',
     'backends/native/dbus-utils.h',
+    'backends/native/meta-amd-display-color.c',
+    'backends/native/meta-amd-display-color.h',
     'backends/native/meta-backend-native.c',
     'backends/native/meta-backend-native.h',
     'backends/native/meta-backend-native-private.h',

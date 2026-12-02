@@ -24,6 +24,10 @@
 
 #include "backends/native/meta-crtc-kms.h"
 
+#include <math.h>
+
+#include "backends/native/meta-amd-color-kms.h"
+
 #include "backends/meta-backend-private.h"
 #include "backends/meta-logical-monitor.h"
 #include "backends/native/meta-crtc-mode-kms.h"
@@ -32,6 +36,7 @@
 #include "backends/native/meta-kms-device.h"
 #include "backends/native/meta-kms-mode.h"
 #include "backends/native/meta-kms-plane.h"
+#include "backends/native/meta-kms-update-private.h"
 #include "backends/native/meta-kms-update.h"
 #include "backends/native/meta-kms.h"
 #include "backends/native/meta-monitor-manager-native.h"
@@ -198,6 +203,150 @@ generate_crtc_connector_list (MetaGpu  *gpu,
     }
 
   return connectors;
+}
+
+static MetaKmsCrtc *
+get_saturation_crtc (MetaMonitor       *monitor,
+                     MetaKmsConnector **connector,
+                     GError           **error)
+{
+  MetaLogicalMonitor *logical_monitor;
+  MetaOutput *output;
+  MetaCrtc *crtc;
+  MetaKmsCrtc *kms_crtc;
+  MetaKmsDevice *device;
+  GList *outputs;
+  const GList *attached_outputs;
+
+  logical_monitor = meta_monitor_get_logical_monitor (monitor);
+  if (!logical_monitor)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
+                           "The monitor is inactive");
+      return NULL;
+    }
+
+  outputs = meta_monitor_get_outputs (monitor);
+  if (!outputs || outputs->next ||
+      g_list_length (meta_logical_monitor_get_monitors (logical_monitor)) != 1)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                           "Cloned and tiled monitors are not supported");
+      return NULL;
+    }
+
+  output = outputs->data;
+  crtc = meta_output_get_assigned_crtc (output);
+  if (!META_IS_OUTPUT_KMS (output) || !META_IS_CRTC_KMS (crtc))
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                           "The monitor has no native KMS CRTC");
+      return NULL;
+    }
+
+  attached_outputs = meta_crtc_get_outputs (crtc);
+  if (!attached_outputs || attached_outputs->data != output ||
+      attached_outputs->next)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                           "The CRTC is shared by multiple outputs");
+      return NULL;
+    }
+
+  kms_crtc = meta_crtc_kms_get_kms_crtc (META_CRTC_KMS (crtc));
+  device = meta_kms_crtc_get_device (kms_crtc);
+  if (g_strcmp0 (meta_kms_device_get_driver_name (device), "amdgpu") != 0)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                           "The monitor is not driven by AMDGPU");
+      return NULL;
+    }
+
+  *connector = meta_output_kms_get_kms_connector (META_OUTPUT_KMS (output));
+  return kms_crtc;
+}
+
+static uint64_t
+encode_ctm_coefficient (double value)
+{
+  // ใช้ sign-magnitude ตาม DRM UAPI และเก็บศูนย์ด้วย sign bit ที่เป็นศูนย์
+  uint64_t magnitude = (uint64_t) round (fabs (value) * 0x1p32);
+
+  return value < 0 && magnitude != 0
+    ? magnitude | (UINT64_C (1) << 63)
+    : magnitude;
+}
+
+static gboolean
+update_saturation (MetaMonitor  *monitor,
+                   double        saturation,
+                   gboolean      test_only,
+                   GError      **error)
+{
+  static const double luminance[] = { 0.2126, 0.7152, 0.0722 };
+  struct drm_color_ctm matrix;
+  MetaKmsConnector *connector;
+  MetaKmsCrtc *crtc;
+  MetaKmsDevice *device;
+  MetaKmsUpdate *update;
+  g_autoptr (MetaKmsFeedback) feedback = NULL;
+  double scale;
+  unsigned int row, column;
+
+  crtc = get_saturation_crtc (monitor, &connector, error);
+  if (!crtc)
+    return FALSE;
+
+  scale = saturation / 100.0;
+  for (row = 0; row < G_N_ELEMENTS (luminance); row++)
+    {
+      for (column = 0; column < G_N_ELEMENTS (luminance); column++)
+        {
+          double coefficient = (1.0 - scale) * luminance[column];
+
+          if (row == column)
+            coefficient += scale;
+          matrix.matrix[3 * row + column] =
+            encode_ctm_coefficient (coefficient);
+        }
+    }
+
+  device = meta_kms_crtc_get_device (crtc);
+  update = meta_kms_update_new (device);
+  meta_kms_update_set_crtc_ctm (update, crtc, connector,
+                                saturation == 100.0 ? NULL : &matrix);
+  feedback = meta_kms_post_ctm_update_sync (meta_kms_device_get_kms (device),
+                                            update, test_only);
+  if (meta_kms_feedback_get_result (feedback) == META_KMS_FEEDBACK_FAILED)
+    {
+      g_propagate_error (error,
+                         g_error_copy (meta_kms_feedback_get_error (feedback)));
+      return FALSE;
+    }
+
+  return TRUE;
+}
+
+gboolean
+meta_amd_color_kms_is_supported (MetaMonitor  *monitor,
+                                 GError      **error)
+{
+  return update_saturation (monitor, 95.0, TRUE, error);
+}
+
+gboolean
+meta_amd_color_kms_set (MetaMonitor  *monitor,
+                        double        saturation,
+                        GError      **error)
+{
+  if (!(saturation >= 0.0 && saturation <= 150.0))
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                           "Saturation must be between 0 and 150 percent");
+      return FALSE;
+    }
+
+  return update_saturation (monitor, saturation, FALSE, error);
 }
 
 void

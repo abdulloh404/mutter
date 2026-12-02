@@ -30,7 +30,9 @@
 #include "backends/native/meta-kms-connector.h"
 #include "backends/native/meta-kms-crtc-private.h"
 #include "backends/native/meta-kms-crtc.h"
+#include "backends/native/meta-kms-impl-device-atomic.h"
 #include "backends/native/meta-kms-impl.h"
+#include "backends/native/meta-kms-update-private.h"
 #include "backends/native/meta-kms-mode-private.h"
 #include "backends/native/meta-kms-page-flip-private.h"
 #include "backends/native/meta-kms-plane-private.h"
@@ -816,6 +818,12 @@ meta_kms_impl_device_process_update (MetaKmsImplDevice *impl_device,
   MetaKmsImplDeviceClass *klass = META_KMS_IMPL_DEVICE_GET_CLASS (impl_device);
   MetaKmsFeedback *feedback;
   g_autoptr (GError) error = NULL;
+
+  if (meta_kms_update_get_crtc_ctm (update) &&
+      !META_IS_KMS_IMPL_DEVICE_ATOMIC (impl_device))
+    return meta_kms_feedback_new_failed (
+      NULL, g_error_new_literal (G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                                 "The DRM device is not using atomic KMS"));
 
   if (!ensure_device_file (impl_device, &error))
     return meta_kms_feedback_new_failed (NULL, g_steal_pointer (&error));

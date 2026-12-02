@@ -66,6 +66,10 @@ MetaKmsDevice * meta_kms_create_device (MetaKms            *kms,
                                         MetaKmsDeviceFlag   flags,
                                         GError            **error);
 
+MetaKmsFeedback * meta_kms_post_ctm_update_sync (MetaKms       *kms,
+                                                 MetaKmsUpdate *update,
+                                                 gboolean       test_only);
+
 void meta_kms_prepare_shutdown (MetaKms *kms);
 
 MetaKms * meta_kms_new (MetaBackend   *backend,

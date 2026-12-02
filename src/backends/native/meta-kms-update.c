@@ -39,6 +39,7 @@ struct _MetaKmsUpdate
   GList *plane_assignments;
   GList *connector_updates;
   GList *crtc_gammas;
+  MetaKmsCrtcCtm crtc_ctm;
 
   MetaKmsCustomPageFlip *custom_page_flip;
 
@@ -639,6 +640,33 @@ GList *
 meta_kms_update_get_crtc_gammas (MetaKmsUpdate *update)
 {
   return update->crtc_gammas;
+}
+
+void
+meta_kms_update_set_crtc_ctm (MetaKmsUpdate              *update,
+                              MetaKmsCrtc                *crtc,
+                              MetaKmsConnector           *connector,
+                              const struct drm_color_ctm *matrix)
+{
+  g_assert (!update->is_locked);
+  g_assert (meta_kms_crtc_get_device (crtc) == update->device);
+  g_assert (meta_kms_connector_get_device (connector) == update->device);
+
+  update->crtc_ctm = (MetaKmsCrtcCtm) {
+    .crtc = crtc,
+    .connector = connector,
+    .enabled = matrix != NULL,
+  };
+  if (matrix)
+    update->crtc_ctm.matrix = *matrix;
+
+  meta_kms_update_include_crtc (update, crtc);
+}
+
+const MetaKmsCrtcCtm *
+meta_kms_update_get_crtc_ctm (MetaKmsUpdate *update)
+{
+  return update->crtc_ctm.crtc ? &update->crtc_ctm : NULL;
 }
 
 void

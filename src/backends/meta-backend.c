@@ -961,6 +961,12 @@ prepare_for_sleep_cb (GDBusConnection *connection,
   gboolean suspending;
 
   g_variant_get (parameters, "(b)", &suspending);
+
+#ifdef HAVE_NATIVE_BACKEND
+  if (META_IS_BACKEND_NATIVE (backend))
+    meta_backend_native_notify_sleep (META_BACKEND_NATIVE (backend), suspending);
+#endif
+
   if (suspending)
     return;
 

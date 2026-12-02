@@ -48,6 +48,7 @@
 #include "backends/meta-pointer-constraint.h"
 #include "backends/meta-settings-private.h"
 #include "backends/meta-stage-private.h"
+#include "backends/native/meta-amd-display-color.h"
 #include "backends/native/meta-clutter-backend-native.h"
 #include "backends/native/meta-device-pool-private.h"
 #include "backends/native/meta-kms.h"
@@ -87,6 +88,7 @@ struct _MetaBackendNative
   MetaDevicePool *device_pool;
   MetaUdev *udev;
   MetaKms *kms;
+  MetaAmdDisplayColor *display_color;
 
   MetaBackendNativeMode mode;
 };
@@ -101,9 +103,18 @@ G_DEFINE_TYPE_WITH_CODE (MetaBackendNative, meta_backend_native, META_TYPE_BACKE
                                                 initable_iface_init))
 
 static void
+on_prepare_shutdown (MetaBackendNative *native,
+                     gpointer           user_data)
+{
+  g_clear_pointer (&native->display_color, meta_amd_display_color_free);
+}
+
+static void
 meta_backend_native_dispose (GObject *object)
 {
   MetaBackendNative *native = META_BACKEND_NATIVE (object);
+
+  g_clear_pointer (&native->display_color, meta_amd_display_color_free);
 
   if (native->kms)
     meta_kms_prepare_shutdown (native->kms);
@@ -205,6 +216,7 @@ update_viewports (MetaBackend *backend)
 static void
 meta_backend_native_post_init (MetaBackend *backend)
 {
+  MetaBackendNative *native = META_BACKEND_NATIVE (backend);
   MetaSettings *settings = meta_backend_get_settings (backend);
 
   META_BACKEND_CLASS (meta_backend_native_parent_class)->post_init (backend);
@@ -249,6 +261,16 @@ meta_backend_native_post_init (MetaBackend *backend)
 #endif
 
   update_viewports (backend);
+
+  if (native->mode == META_BACKEND_NATIVE_MODE_DEFAULT)
+    {
+      native->display_color =
+        meta_amd_display_color_new (meta_backend_get_monitor_manager (backend),
+                                    CLUTTER_STAGE (meta_backend_get_stage (backend)));
+      if (native->display_color)
+        g_signal_connect (backend, "prepare-shutdown",
+                          G_CALLBACK (on_prepare_shutdown), NULL);
+    }
 }
 
 static MetaMonitorManager *
@@ -759,6 +781,13 @@ meta_activate_vt (int vt, GError **error)
 }
 
 void
+meta_backend_native_notify_sleep (MetaBackendNative *native,
+                                  gboolean           suspending)
+{
+  meta_amd_display_color_set_suspending (native->display_color, suspending);
+}
+
+void
 meta_backend_native_pause (MetaBackendNative *native)
 {
   MetaBackend *backend = META_BACKEND (native);
@@ -774,6 +803,7 @@ meta_backend_native_pause (MetaBackendNative *native)
   COGL_TRACE_BEGIN_SCOPED (MetaBackendNativePause,
                            "Backend (pause)");
 
+  meta_amd_display_color_set_session_active (native->display_color, FALSE);
   meta_seat_native_release_devices (seat);
   meta_renderer_pause (renderer);
   meta_udev_pause (native->udev);
@@ -815,4 +845,5 @@ void meta_backend_native_resume (MetaBackendNative *native)
   meta_input_settings_maybe_restore_numlock_state (input_settings);
 
   clutter_seat_ensure_a11y_state (CLUTTER_SEAT (seat));
+  meta_amd_display_color_set_session_active (native->display_color, TRUE);
 }

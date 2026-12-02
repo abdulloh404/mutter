@@ -21,6 +21,8 @@
 
 #include "backends/native/meta-kms-impl-device-atomic.h"
 
+#include <string.h>
+
 #include "backends/native/meta-backend-native-private.h"
 #include "backends/native/meta-kms-connector-private.h"
 #include "backends/native/meta-kms-crtc-private.h"
@@ -38,11 +40,22 @@ typedef gboolean (* MetaKmsAtomicProcessFunc) (MetaKmsImplDevice  *impl_device,
                                                gpointer            user_data,
                                                GError            **error);
 
+typedef struct
+{
+  uint32_t blob_id;
+  struct drm_color_ctm matrix;
+} OwnedCtm;
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (drmModeObjectProperties, drmModeFreeObjectProperties)
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (drmModePropertyBlobRes, drmModeFreePropertyBlob)
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (drmModeAtomicReq, drmModeAtomicFree)
+
 struct _MetaKmsImplDeviceAtomic
 {
   MetaKmsImplDevice parent;
 
   GHashTable *page_flip_datas;
+  GHashTable *owned_ctms;
 };
 
 static GInitableIface *initable_parent_iface;
@@ -262,6 +275,257 @@ add_crtc_property (MetaKmsImplDevice  *impl_device,
 }
 
 static gboolean
+find_property_value (const drmModeObjectProperties *properties,
+                     uint32_t                       property_id,
+                     uint64_t                      *value)
+{
+  unsigned int i;
+
+  if (!properties || !property_id)
+    return FALSE;
+
+  for (i = 0; i < properties->count_props; i++)
+    {
+      if (properties->props[i] == property_id)
+        {
+          *value = properties->prop_values[i];
+          return TRUE;
+        }
+    }
+
+  return FALSE;
+}
+
+static gboolean
+get_crtc_property_value (MetaKmsCrtc                   *crtc,
+                         const drmModeObjectProperties *properties,
+                         MetaKmsCrtcProp                property,
+                         uint64_t                      *value)
+{
+  return find_property_value (properties,
+                              meta_kms_crtc_get_prop_id (crtc, property),
+                              value);
+}
+
+static gboolean
+owns_crtc_ctm (MetaKmsImplDeviceAtomic *atomic,
+               MetaKmsCrtc             *crtc,
+               uint64_t                 blob_id)
+{
+  gpointer key = GUINT_TO_POINTER (meta_kms_crtc_get_id (crtc));
+  const OwnedCtm *owned = g_hash_table_lookup (atomic->owned_ctms, key);
+  g_autoptr (drmModePropertyBlobRes) blob = NULL;
+  int fd;
+
+  if (!owned || owned->blob_id != blob_id)
+    return FALSE;
+
+  // ตรวจข้อมูลด้วย เพราะ kernel อาจนำ blob ID เดิมกลับมาใช้
+  fd = meta_kms_impl_device_get_fd (META_KMS_IMPL_DEVICE (atomic));
+  blob = drmModeGetPropertyBlob (fd, owned->blob_id);
+  return blob && blob->length == sizeof owned->matrix &&
+    memcmp (blob->data, &owned->matrix, sizeof owned->matrix) == 0;
+}
+
+static void
+forget_crtc_ctm (MetaKmsImplDeviceAtomic *atomic,
+                 MetaKmsCrtc             *crtc)
+{
+  g_hash_table_remove (atomic->owned_ctms,
+                       GUINT_TO_POINTER (meta_kms_crtc_get_id (crtc)));
+}
+
+static gboolean
+read_crtc_ctm_blob (MetaKmsImplDevice *impl_device,
+                    MetaKmsCrtc       *crtc,
+                    uint64_t          *blob_id)
+{
+  int fd = meta_kms_impl_device_get_fd (impl_device);
+  g_autoptr (drmModeObjectProperties) properties = NULL;
+
+  properties = drmModeObjectGetProperties (fd, meta_kms_crtc_get_id (crtc),
+                                            DRM_MODE_OBJECT_CRTC);
+  return get_crtc_property_value (crtc, properties, META_KMS_CRTC_PROP_CTM,
+                                  blob_id);
+}
+
+static void
+forget_replaced_ctm (MetaKmsImplDeviceAtomic *atomic,
+                     MetaKmsCrtc             *crtc)
+{
+  gpointer key = GUINT_TO_POINTER (meta_kms_crtc_get_id (crtc));
+  const OwnedCtm *owned = g_hash_table_lookup (atomic->owned_ctms, key);
+  uint64_t current_blob;
+
+  if (owned &&
+      read_crtc_ctm_blob (META_KMS_IMPL_DEVICE (atomic), crtc, &current_blob) &&
+      current_blob != owned->blob_id)
+    forget_crtc_ctm (atomic, crtc);
+}
+
+static gboolean
+reset_owned_ctm (MetaKmsImplDevice  *impl_device,
+                 MetaKmsCrtc        *crtc,
+                 drmModeAtomicReq   *req,
+                 GError            **error)
+{
+  MetaKmsImplDeviceAtomic *atomic = META_KMS_IMPL_DEVICE_ATOMIC (impl_device);
+  uint32_t crtc_id = meta_kms_crtc_get_id (crtc);
+  uint64_t current_blob;
+
+  if (!g_hash_table_contains (atomic->owned_ctms, GUINT_TO_POINTER (crtc_id)))
+    return TRUE;
+
+  if (!read_crtc_ctm_blob (impl_device, crtc, &current_blob))
+    {
+      meta_topic (META_DEBUG_KMS,
+                  "CTM ownership could not be determined before modeset");
+      return TRUE;
+    }
+
+  if (!owns_crtc_ctm (atomic, crtc, current_blob))
+    return TRUE;
+
+  return add_crtc_property (impl_device, crtc, req, META_KMS_CRTC_PROP_CTM,
+                            0, error);
+}
+
+static gboolean
+validate_ctm_target (MetaKmsImplDeviceAtomic *atomic,
+                     const MetaKmsCrtcCtm     *ctm,
+                     GError                 **error)
+{
+  MetaKmsImplDevice *impl_device = META_KMS_IMPL_DEVICE (atomic);
+  MetaKmsCrtc *crtc = ctm->crtc;
+  int fd = meta_kms_impl_device_get_fd (impl_device);
+  uint32_t crtc_id = meta_kms_crtc_get_id (crtc);
+  uint32_t connector_id = meta_kms_connector_get_id (ctm->connector);
+  g_autoptr (drmModeObjectProperties) crtc_props = NULL;
+  g_autoptr (drmModeObjectProperties) connector_props = NULL;
+  uint64_t active, current_blob, current_crtc, lut;
+
+  crtc_props = drmModeObjectGetProperties (fd, crtc_id, DRM_MODE_OBJECT_CRTC);
+  connector_props = drmModeObjectGetProperties (fd, connector_id,
+                                                DRM_MODE_OBJECT_CONNECTOR);
+
+  if (!get_crtc_property_value (crtc, crtc_props, META_KMS_CRTC_PROP_ACTIVE,
+                                &active) || !active)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
+                           "The KMS CRTC is inactive");
+      return FALSE;
+    }
+
+  if (!find_property_value (connector_props,
+                            meta_kms_connector_get_prop_id (
+                              ctm->connector, META_KMS_CONNECTOR_PROP_CRTC_ID),
+                            &current_crtc) || current_crtc != crtc_id)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_BUSY,
+                           "The KMS connector is not on the selected CRTC");
+      return FALSE;
+    }
+
+  if (!get_crtc_property_value (crtc, crtc_props, META_KMS_CRTC_PROP_CTM,
+                                &current_blob) ||
+      !get_crtc_property_value (crtc, crtc_props, META_KMS_CRTC_PROP_DEGAMMA_LUT,
+                                &lut) ||
+      !get_crtc_property_value (crtc, crtc_props, META_KMS_CRTC_PROP_GAMMA_LUT,
+                                &lut))
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                           "Required CRTC color properties are unavailable");
+      return FALSE;
+    }
+
+  if (current_blob != 0 && !owns_crtc_ctm (atomic, crtc, current_blob))
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                           "An existing CTM is managed outside Display Color");
+      return FALSE;
+    }
+
+  return TRUE;
+}
+
+static MetaKmsFeedback *
+process_ctm_update (MetaKmsImplDevice    *impl_device,
+                    const MetaKmsCrtcCtm *ctm,
+                    gboolean             test_only)
+{
+  MetaKmsImplDeviceAtomic *atomic = META_KMS_IMPL_DEVICE_ATOMIC (impl_device);
+  g_autoptr (GArray) blob_ids = g_array_new (FALSE, TRUE, sizeof (uint32_t));
+  g_autoptr (GError) error = NULL;
+  g_autoptr (drmModeAtomicReq) req = NULL;
+  uint32_t blob_id = 0;
+  int fd, ret;
+
+  if (!validate_ctm_target (atomic, ctm, &error))
+    goto out;
+
+  req = drmModeAtomicAlloc ();
+  if (!req)
+    {
+      g_set_error_literal (&error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                           "Unable to allocate an atomic CTM request");
+      goto out;
+    }
+
+  if (ctm->enabled)
+    {
+      blob_id = store_new_blob (impl_device, blob_ids, &ctm->matrix,
+                                 sizeof ctm->matrix, &error);
+      if (!blob_id)
+        goto out;
+    }
+
+  if (!add_crtc_property (impl_device, ctm->crtc, req, META_KMS_CRTC_PROP_CTM,
+                           blob_id, &error))
+    goto out;
+
+  fd = meta_kms_impl_device_get_fd (impl_device);
+  ret = drmModeAtomicCommit (fd, req, DRM_MODE_ATOMIC_TEST_ONLY, NULL);
+  if (ret < 0)
+    {
+      g_set_error (&error, G_IO_ERROR, g_io_error_from_errno (-ret),
+                   "CTM test-only request failed: %s", g_strerror (-ret));
+      goto out;
+    }
+
+  if (test_only)
+    goto out;
+
+  // ใช้ request เดิมแบบ blocking โดยไม่อนุญาต modeset หรือแตะ LUT
+  ret = drmModeAtomicCommit (fd, req, 0, NULL);
+  if (ret < 0)
+    {
+      g_set_error (&error, G_IO_ERROR, g_io_error_from_errno (-ret),
+                   "CTM atomic commit failed: %s", g_strerror (-ret));
+      goto out;
+    }
+
+  if (ctm->enabled)
+    {
+      uint32_t crtc_id = meta_kms_crtc_get_id (ctm->crtc);
+      OwnedCtm *owned = g_new (OwnedCtm, 1);
+
+      *owned = (OwnedCtm) { .blob_id = blob_id, .matrix = ctm->matrix };
+      g_hash_table_replace (atomic->owned_ctms, GUINT_TO_POINTER (crtc_id), owned);
+    }
+  else
+    {
+      forget_crtc_ctm (atomic, ctm->crtc);
+    }
+
+out:
+  release_blob_ids (impl_device, blob_ids);
+  if (error)
+    return meta_kms_feedback_new_failed (NULL, g_steal_pointer (&error));
+
+  return meta_kms_feedback_new_passed (NULL);
+}
+
+static gboolean
 process_mode_set (MetaKmsImplDevice  *impl_device,
                   MetaKmsUpdate      *update,
                   drmModeAtomicReq   *req,
@@ -273,6 +537,10 @@ process_mode_set (MetaKmsImplDevice  *impl_device,
   MetaKmsModeSet *mode_set = update_entry;
   MetaKmsCrtc *crtc = mode_set->crtc;
   MetaKmsMode *mode;
+
+  // ล้าง CTM ที่เราตั้งไว้ใน transaction เดียวกับการจัดเส้นทางจอใหม่
+  if (!reset_owned_ctm (impl_device, crtc, req, error))
+    return FALSE;
 
   mode = (MetaKmsMode *) mode_set->mode;
   if (mode)
@@ -873,6 +1141,9 @@ disable_crtcs (MetaKmsImplDevice  *impl_device,
     {
       MetaKmsCrtc *crtc = l->data;
 
+      if (!reset_owned_ctm (impl_device, crtc, req, error))
+        return FALSE;
+
       if (!add_crtc_property (impl_device,
                               crtc, req,
                               META_KMS_CRTC_PROP_ACTIVE,
@@ -909,13 +1180,20 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
                                             MetaKmsUpdate     *update,
                                             MetaKmsUpdateFlag  flags)
 {
+  MetaKmsImplDeviceAtomic *atomic = META_KMS_IMPL_DEVICE_ATOMIC (impl_device);
+  const MetaKmsCrtcCtm *ctm = meta_kms_update_get_crtc_ctm (update);
   GError *error = NULL;
   GList *failed_planes = NULL;
-  drmModeAtomicReq *req;
+  GList *l;
+  drmModeAtomicReq *req = NULL;
   g_autoptr (GArray) blob_ids = NULL;
   int fd;
   uint32_t commit_flags = 0;
   int ret;
+
+  if (ctm)
+    return process_ctm_update (impl_device, ctm,
+                                flags & META_KMS_UPDATE_FLAG_TEST_ONLY);
 
   blob_ids = g_array_new (FALSE, TRUE, sizeof (uint32_t));
 
@@ -996,7 +1274,7 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
 
   fd = meta_kms_impl_device_get_fd (impl_device);
   ret = drmModeAtomicCommit (fd, req, commit_flags, impl_device);
-  drmModeAtomicFree (req);
+  g_clear_pointer (&req, drmModeAtomicFree);
   if (ret < 0)
     {
       g_set_error (&error, G_IO_ERROR, g_io_error_from_errno (-ret),
@@ -1012,6 +1290,16 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
                    NULL,
                    process_page_flip_listener,
                    NULL);
+
+  if (!(flags & META_KMS_UPDATE_FLAG_TEST_ONLY))
+    {
+      for (l = meta_kms_update_get_mode_sets (update); l; l = l->next)
+        {
+          MetaKmsModeSet *mode_set = l->data;
+
+          forget_replaced_ctm (atomic, mode_set->crtc);
+        }
+    }
 
   release_blob_ids (impl_device, blob_ids);
 
@@ -1032,6 +1320,7 @@ err:
                        NULL);
     }
 
+  g_clear_pointer (&req, drmModeAtomicFree);
   release_blob_ids (impl_device, blob_ids);
 
   return meta_kms_feedback_new_failed (failed_planes, error);
@@ -1040,8 +1329,10 @@ err:
 static void
 meta_kms_impl_device_atomic_disable (MetaKmsImplDevice *impl_device)
 {
+  MetaKmsImplDeviceAtomic *atomic = META_KMS_IMPL_DEVICE_ATOMIC (impl_device);
   g_autoptr (GError) error = NULL;
-  drmModeAtomicReq *req;
+  g_autoptr (drmModeAtomicReq) req = NULL;
+  GList *l;
   int fd;
   int ret;
 
@@ -1068,7 +1359,6 @@ meta_kms_impl_device_atomic_disable (MetaKmsImplDevice *impl_device)
 
   fd = meta_kms_impl_device_get_fd (impl_device);
   ret = drmModeAtomicCommit (fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET, impl_device);
-  drmModeAtomicFree (req);
   if (ret < 0)
     {
       g_set_error (&error, G_IO_ERROR, g_io_error_from_errno (-ret),
@@ -1076,6 +1366,8 @@ meta_kms_impl_device_atomic_disable (MetaKmsImplDevice *impl_device)
       goto err;
     }
 
+  for (l = meta_kms_impl_device_peek_crtcs (impl_device); l; l = l->next)
+    forget_replaced_ctm (atomic, l->data);
   return;
 
 err:
@@ -1130,6 +1422,7 @@ meta_kms_impl_device_atomic_finalize (GObject *object)
   g_assert (g_hash_table_size (impl_device_atomic->page_flip_datas) == 0);
 
   g_hash_table_unref (impl_device_atomic->page_flip_datas);
+  g_hash_table_unref (impl_device_atomic->owned_ctms);
 
   G_OBJECT_CLASS (meta_kms_impl_device_atomic_parent_class)->finalize (object);
 }
@@ -1240,6 +1533,7 @@ static void
 meta_kms_impl_device_atomic_init (MetaKmsImplDeviceAtomic *impl_device_atomic)
 {
   impl_device_atomic->page_flip_datas = g_hash_table_new (NULL, NULL);
+  impl_device_atomic->owned_ctms = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 }
 
 static void

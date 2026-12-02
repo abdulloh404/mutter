@@ -331,6 +331,36 @@ meta_kms_discard_pending_page_flips_in_impl (MetaKmsImpl  *impl,
   return GINT_TO_POINTER (TRUE);
 }
 
+MetaKmsFeedback *
+meta_kms_post_ctm_update_sync (MetaKms       *kms,
+                               MetaKmsUpdate *update,
+                               gboolean       test_only)
+{
+  g_autoptr (MetaKmsUpdate) owned_update = update;
+  MetaKmsDevice *device = meta_kms_update_get_device (update);
+  const GList *l;
+
+  if (kms->shutting_down)
+    return meta_kms_feedback_new_failed (
+      NULL, g_error_new_literal (G_IO_ERROR, G_IO_ERROR_CLOSED,
+                                 "KMS is shutting down"));
+
+  for (l = kms->pending_updates; l; l = l->next)
+    {
+      MetaKmsUpdate *pending_update = l->data;
+
+      if (meta_kms_update_get_device (pending_update) == device &&
+          meta_kms_update_get_mode_sets (pending_update))
+        return meta_kms_feedback_new_failed (
+          NULL, g_error_new_literal (G_IO_ERROR, G_IO_ERROR_BUSY,
+                                     "Display mode change pending"));
+    }
+
+  return meta_kms_post_update_sync (kms, g_steal_pointer (&owned_update),
+                                    test_only ? META_KMS_UPDATE_FLAG_TEST_ONLY
+                                              : META_KMS_UPDATE_FLAG_NONE);
+}
+
 void
 meta_kms_discard_pending_page_flips (MetaKms *kms)
 {

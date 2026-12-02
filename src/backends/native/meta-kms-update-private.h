@@ -67,6 +67,14 @@ typedef struct _MetaKmsModeSet
   MetaKmsMode *mode;
 } MetaKmsModeSet;
 
+typedef struct _MetaKmsCrtcCtm
+{
+  MetaKmsCrtc *crtc;
+  MetaKmsConnector *connector;
+  gboolean enabled;
+  struct drm_color_ctm matrix;
+} MetaKmsCrtcCtm;
+
 typedef struct _MetaKmsConnectorUpdate
 {
   MetaKmsConnector *connector;
@@ -119,6 +127,13 @@ MetaKmsFeedback * meta_kms_feedback_new_passed (GList *failed_planes);
 
 MetaKmsFeedback * meta_kms_feedback_new_failed (GList  *failed_planes,
                                                 GError *error);
+
+void meta_kms_update_set_crtc_ctm (MetaKmsUpdate             *update,
+                                   MetaKmsCrtc               *crtc,
+                                   MetaKmsConnector          *connector,
+                                   const struct drm_color_ctm *matrix);
+
+const MetaKmsCrtcCtm * meta_kms_update_get_crtc_ctm (MetaKmsUpdate *update);
 
 void meta_kms_update_lock (MetaKmsUpdate *update);
 
