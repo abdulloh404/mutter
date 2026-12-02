@@ -1,3 +1,9 @@
+mutter (42.9-0ubuntu9-base) jammy; urgency=medium
+
+  * Set the ScreenVeil Mutter package version to 42.9-0ubuntu9-base.
+
+ -- ScreenVeil <screenveil@localhost>  Wed, 02 Dec 2026 12:44:48 +0700
+
 mutter (42.9-0ubuntu9+screenveil3) jammy; urgency=medium
 
   * Apply the ScreenVeil monitor capture patch.
