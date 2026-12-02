@@ -111,6 +111,8 @@ struct _ClutterStagePrivate
   graphene_matrix_t inverse_projection;
   graphene_matrix_t view;
   float viewport[4];
+  ClutterCaptureActorFilter capture_actor_filter;
+  gpointer capture_actor_filter_data;
 
   gchar *title;
   ClutterActor *key_focused_actor;
@@ -2911,6 +2913,15 @@ clutter_stage_get_capture_final_size (ClutterStage          *stage,
 }
 
 void
+clutter_stage_set_capture_actor_filter (ClutterStage              *stage,
+                                       ClutterCaptureActorFilter filter,
+                                       gpointer                  user_data)
+{
+  stage->priv->capture_actor_filter = filter;
+  stage->priv->capture_actor_filter_data = user_data;
+}
+
+void
 clutter_stage_paint_to_framebuffer (ClutterStage                *stage,
                                     CoglFramebuffer             *framebuffer,
                                     const cairo_rectangle_int_t *rect,
@@ -2935,6 +2946,11 @@ clutter_stage_paint_to_framebuffer (ClutterStage                *stage,
                                                redraw_clip,
                                                paint_flags);
   cairo_region_destroy (redraw_clip);
+
+  if (paint_flags & CLUTTER_PAINT_FLAG_SCREENVEIL)
+    clutter_paint_context_set_capture_actor_filter (paint_context,
+                                                     priv->capture_actor_filter,
+                                                     priv->capture_actor_filter_data);
 
   cogl_framebuffer_push_matrix (framebuffer);
   cogl_framebuffer_set_projection_matrix (framebuffer, &priv->projection);
@@ -2982,6 +2998,7 @@ clutter_stage_paint_to_buffer (ClutterStage                 *stage,
   CoglOffscreen *offscreen;
   CoglFramebuffer *framebuffer;
   CoglBitmap *bitmap;
+  gboolean read_ok;
 
   texture_width = (int) roundf (rect->width * scale);
   texture_height = (int) roundf (rect->height * scale);
@@ -3002,7 +3019,10 @@ clutter_stage_paint_to_buffer (ClutterStage                 *stage,
   cogl_object_unref (texture);
 
   if (!cogl_framebuffer_allocate (framebuffer, error))
-    return FALSE;
+    {
+      g_object_unref (framebuffer);
+      return FALSE;
+    }
 
   clutter_stage_paint_to_framebuffer (stage, framebuffer,
                                       rect, scale, paint_flags);
@@ -3013,15 +3033,19 @@ clutter_stage_paint_to_buffer (ClutterStage                 *stage,
                                      stride,
                                      data);
 
-  cogl_framebuffer_read_pixels_into_bitmap (framebuffer,
-                                            0, 0,
-                                            COGL_READ_PIXELS_COLOR_BUFFER,
-                                            bitmap);
+  read_ok = cogl_framebuffer_read_pixels_into_bitmap (framebuffer,
+                                                      0, 0,
+                                                      COGL_READ_PIXELS_COLOR_BUFFER,
+                                                      bitmap);
 
   cogl_object_unref (bitmap);
   g_object_unref (framebuffer);
 
-  return TRUE;
+  if (!read_ok)
+    g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                         "Failed to read pixels from the capture framebuffer");
+
+  return read_ok;
 }
 
 /**

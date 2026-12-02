@@ -26,6 +26,8 @@
 #include <sys/resource.h>
 
 #include "backends/meta-backend-private.h"
+#include "backends/screenveil/meta-screenveil.h"
+#include "clutter/clutter-mutter.h"
 #include "compositor/meta-plugin-manager.h"
 #include "core/display-private.h"
 #include "core/prefs-private.h"
@@ -409,6 +411,17 @@ meta_context_start (MetaContext  *context,
     {
       priv->state = META_CONTEXT_STATE_TERMINATED;
       return FALSE;
+    }
+
+  if (meta_context_get_compositor_type (context) == META_COMPOSITOR_TYPE_WAYLAND)
+    {
+      ClutterStage *stage =
+        CLUTTER_STAGE (meta_backend_get_stage (priv->backend));
+
+      meta_screenveil_start (priv->backend);
+      clutter_stage_set_capture_actor_filter (stage,
+                                              meta_screenveil_allow_actor,
+                                              priv->backend);
     }
 
   priv->main_loop = g_main_loop_new (NULL, FALSE);

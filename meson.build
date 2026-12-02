@@ -1,6 +1,7 @@
-project('mutter', 'c',
+project('mutter', 'c', 'cpp',
   version: '42.9',
   meson_version: '>= 0.55.0',
+  default_options: ['cpp_std=c++17'],
   license: 'GPLv2+'
 )
 

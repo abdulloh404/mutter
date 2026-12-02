@@ -3672,6 +3672,7 @@ clutter_actor_paint (ClutterActor        *self,
   g_autoptr (ClutterPaintNode) root_node = NULL;
   ClutterActorPrivate *priv;
   ClutterActorBox clip;
+  gboolean filtered_capture;
   gboolean culling_inhibited;
   gboolean clip_set = FALSE;
 
@@ -3680,8 +3681,15 @@ clutter_actor_paint (ClutterActor        *self,
   if (CLUTTER_ACTOR_IN_DESTRUCTION (self))
     return;
 
+  filtered_capture = (clutter_paint_context_get_paint_flags (paint_context) &
+                      CLUTTER_PAINT_FLAG_SCREENVEIL) != 0;
+  if (filtered_capture &&
+      !clutter_paint_context_allows_capture_actor (paint_context, self))
+    return;
+
   priv = self->priv;
-  priv->propagated_one_redraw = FALSE;
+  if (!filtered_capture)
+    priv->propagated_one_redraw = FALSE;
 
   /* It's an important optimization that we consider painting of
    * actors with 0 opacity to be a NOP... */
@@ -3802,7 +3810,8 @@ clutter_actor_paint (ClutterActor        *self,
    * applications to notify when the value of the
    * has_overlaps virtual changes.
    */
-  add_or_remove_flatten_effect (self);
+  if (!filtered_capture)
+    add_or_remove_flatten_effect (self);
 
   /* We save the current paint volume so that the next time the
    * actor queues a redraw we can constrain the redraw to just
@@ -3832,7 +3841,7 @@ clutter_actor_paint (ClutterActor        *self,
    * actor position not the old.
    */
   culling_inhibited = priv->inhibit_culling_counter > 0;
-  if (!culling_inhibited && !in_clone_paint ())
+  if (!filtered_capture && !culling_inhibited && !in_clone_paint ())
     {
       gboolean success;
       gboolean should_cull_out = (clutter_paint_debug_flags &
@@ -3854,7 +3863,8 @@ clutter_actor_paint (ClutterActor        *self,
         return;
     }
 
-  if (priv->effects == NULL)
+  /* effect บางตัวเก็บ texture จากรอบวาดจอจริง จึงข้าม effect ในรอบแชร์ */
+  if (filtered_capture || priv->effects == NULL)
     priv->next_effect_to_paint = NULL;
   else
     priv->next_effect_to_paint =
@@ -3869,7 +3879,8 @@ clutter_actor_paint (ClutterActor        *self,
    * paint run including all the effects so it's no longer dirty,
    * unless a new redraw was queued up.
    */
-  priv->is_dirty = priv->propagated_one_redraw;
+  if (!filtered_capture)
+    priv->is_dirty = priv->propagated_one_redraw;
 }
 
 /**

@@ -1,0 +1,1182 @@
+diff --git a/src/backends/screenveil/meta-screenveil.c b/src/backends/screenveil/meta-screenveil.c
+new file mode 100644
+index 000000000..902ad4ab0
+--- /dev/null
++++ b/src/backends/screenveil/meta-screenveil.c
+@@ -0,0 +1,467 @@
++#include "config.h"
++
++#include "backends/screenveil/meta-screenveil.h"
++
++#include <gio/gdesktopappinfo.h>
++#include <string.h>
++
++#include "backends/screenveil/screenveil-bridge.h"
++#include "core/display-private.h"
++#include "core/window-private.h"
++#include "meta/meta-window-actor.h"
++
++#define ADAPTER_KEY "screenveil-adapter"
++#define WINDOW_KEY "screenveil-window"
++#define SHELL_CAPTURE_MARKER "screenveil-capture-hidden"
++#define OVERVIEW_CAPTURE_CONSTRAINT "screenveil-overview-window"
++
++typedef struct
++{
++  ScreenVeilBridge *bridge;
++  GList *desktop_apps;
++  GAppInfoMonitor *app_monitor;
++  unsigned int active_streams;
++} ScreenVeilAdapter;
++
++typedef struct
++{
++  char *app_id;
++  char *title;
++} ScreenVeilWindow;
++
++static ScreenVeilAdapter *
++get_adapter (MetaBackend *backend)
++{
++  return backend ? g_object_get_data (G_OBJECT (backend), ADAPTER_KEY) : NULL;
++}
++
++static ScreenVeilBridge *
++get_bridge (MetaBackend *backend)
++{
++  ScreenVeilAdapter *adapter = get_adapter (backend);
++
++  return adapter ? adapter->bridge : NULL;
++}
++
++static void
++free_adapter (gpointer data)
++{
++  ScreenVeilAdapter *adapter = data;
++
++  screenveil_bridge_free (adapter->bridge);
++  g_list_free_full (adapter->desktop_apps, g_object_unref);
++  g_clear_object (&adapter->app_monitor);
++  g_free (adapter);
++}
++
++static void
++free_window_data (gpointer data)
++{
++  ScreenVeilWindow *identity = data;
++
++  g_free (identity->app_id);
++  g_free (identity->title);
++  g_free (identity);
++}
++
++static char *
++desktop_id (const char *value)
++{
++  if (!value)
++    return g_strdup ("");
++
++  if (g_str_has_suffix (value, ".desktop"))
++    return g_strndup (value, strlen (value) - strlen (".desktop"));
++
++  return g_strdup (value);
++}
++
++static const char *
++lookup_desktop_id (GList      *apps,
++                   const char *name)
++{
++  const char *folded_id = NULL;
++  const char *startup_id = NULL;
++  gboolean duplicate_folded = FALSE;
++  gboolean duplicate_startup = FALSE;
++  GList *l;
++  g_autofree char *wanted = desktop_id (name);
++
++  if (!*wanted)
++    return NULL;
++
++  for (l = apps; l; l = l->next)
++    {
++      GAppInfo *app_info = l->data;
++      const char *id = g_app_info_get_id (app_info);
++      g_autofree char *base = desktop_id (id);
++      const char *wm_class;
++
++      if (!*base)
++        continue;
++      if (g_str_equal (wanted, base))
++        return id;
++      if (g_ascii_strcasecmp (wanted, base) == 0)
++        {
++          duplicate_folded |= folded_id != NULL;
++          folded_id = id;
++        }
++      if (!G_IS_DESKTOP_APP_INFO (app_info))
++        continue;
++
++      wm_class = g_desktop_app_info_get_startup_wm_class (G_DESKTOP_APP_INFO (app_info));
++      if (wm_class && g_ascii_strcasecmp (name, wm_class) == 0)
++        {
++          duplicate_startup |= startup_id != NULL;
++          startup_id = id;
++        }
++    }
++
++  if (folded_id && !duplicate_folded)
++    return folded_id;
++
++  return duplicate_startup ? NULL : startup_id;
++}
++
++static char *
++window_app_id (ScreenVeilAdapter *adapter,
++               MetaWindow        *window)
++{
++  const char *wm_class = meta_window_get_wm_class (window);
++  const char *gtk_id = meta_window_get_gtk_application_id (window);
++  const char *wm_instance = meta_window_get_wm_class_instance (window);
++  const char *candidates[] = { wm_class, wm_instance };
++  g_autofree char *app_id = NULL;
++  size_t i;
++
++  /* xdg_toplevel.set_app_id เก็บ App ID ไว้ใน wm_class ใน Mutter 42.9 */
++  if (meta_window_get_client_type (window) == META_WINDOW_CLIENT_TYPE_WAYLAND)
++    {
++      app_id = desktop_id (wm_class && *wm_class ? wm_class : gtk_id);
++      return g_utf8_make_valid (app_id, -1);
++    }
++
++  /* ให้ instance มาก่อน class ตาม XWayland fallback เพื่อแยก PWA ออกจากเบราว์เซอร์ */
++  app_id = desktop_id (lookup_desktop_id (adapter->desktop_apps, wm_instance));
++  if (!*app_id)
++    {
++      g_free (app_id);
++      app_id = desktop_id (lookup_desktop_id (adapter->desktop_apps, wm_class));
++    }
++  if (*app_id)
++    return g_utf8_make_valid (app_id, -1);
++
++  for (i = 0; i < G_N_ELEMENTS (candidates); i++)
++    {
++      g_autofree char *id = desktop_id (candidates[i]);
++
++      if (*id &&
++          strspn (id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") ==
++          strlen (id))
++        return g_ascii_strdown (id, -1);
++    }
++
++  g_free (app_id);
++  app_id = desktop_id (gtk_id);
++  return g_utf8_make_valid (app_id, -1);
++}
++
++static void
++queue_capture_redraw (gpointer data)
++{
++  MetaBackend *backend = data;
++  ScreenVeilAdapter *adapter = get_adapter (backend);
++  MetaDisplay *display;
++  ClutterActor *stage;
++
++  if (!adapter || adapter->active_streams == 0)
++    return;
++
++  display = meta_get_display ();
++  stage = meta_backend_get_stage (backend);
++  if (stage && display && !display->closing)
++    clutter_actor_queue_redraw (stage);
++}
++
++static void
++update_window (MetaBackend *backend,
++               MetaWindow  *window)
++{
++  ScreenVeilAdapter *adapter = get_adapter (backend);
++  ScreenVeilWindow *identity;
++  const char *title;
++
++  if (!adapter || window->unmanaging)
++    return;
++
++  identity = g_new0 (ScreenVeilWindow, 1);
++  identity->app_id = window_app_id (adapter, window);
++  title = meta_window_get_title (window);
++  identity->title = g_utf8_make_valid (title ? title : "", -1);
++  g_object_set_data_full (G_OBJECT (window), WINDOW_KEY, identity, free_window_data);
++}
++
++static void
++window_title_changed (MetaWindow  *window,
++                      GParamSpec  *pspec,
++                      MetaBackend *backend)
++{
++  ScreenVeilWindow *identity = g_object_get_data (G_OBJECT (window), WINDOW_KEY);
++  const char *title = meta_window_get_title (window);
++  gboolean capturing;
++  gboolean was_hidden;
++
++  (void) pspec;
++  if (!identity || window->unmanaging ||
++      g_strcmp0 (identity->title, title ? title : "") == 0)
++    return;
++
++  /* ชื่อหน้าต่างเปลี่ยนได้บ่อยโดยไม่เปลี่ยน App ID หรือผลของกฎ */
++  capturing = meta_screenveil_has_active_capture (backend);
++  was_hidden = capturing && meta_screenveil_should_hide_window (backend, window);
++  g_free (identity->title);
++  identity->title = g_utf8_make_valid (title ? title : "", -1);
++  if (capturing && was_hidden != meta_screenveil_should_hide_window (backend, window))
++    queue_capture_redraw (backend);
++}
++
++static void
++window_metadata_changed (MetaWindow  *window,
++                         GParamSpec  *pspec,
++                         MetaBackend *backend)
++{
++  (void) pspec;
++  update_window (backend, window);
++  queue_capture_redraw (backend);
++}
++
++static void
++window_unmanaged (MetaWindow *window,
++                  MetaBackend *backend)
++{
++  ScreenVeilBridge *bridge = get_bridge (backend);
++
++  if (bridge)
++    screenveil_bridge_forget_window (bridge, window->stamp);
++  queue_capture_redraw (backend);
++}
++
++static void
++watch_window (MetaBackend *backend,
++              MetaWindow  *window)
++{
++  update_window (backend, window);
++  g_signal_connect_object (window, "notify::title",
++                           G_CALLBACK (window_title_changed), backend, 0);
++  g_signal_connect_object (window, "notify::wm-class",
++                           G_CALLBACK (window_metadata_changed), backend, 0);
++  g_signal_connect_object (window, "notify::gtk-application-id",
++                           G_CALLBACK (window_metadata_changed), backend, 0);
++  g_signal_connect_object (window, "unmanaged",
++                           G_CALLBACK (window_unmanaged), backend, 0);
++}
++
++static void
++window_created (MetaDisplay *display,
++                MetaWindow  *window,
++                MetaBackend *backend)
++{
++  (void) display;
++  watch_window (backend, window);
++  queue_capture_redraw (backend);
++}
++
++static void
++app_info_changed (GAppInfoMonitor *monitor,
++                  MetaBackend     *backend)
++{
++  ScreenVeilAdapter *adapter = get_adapter (backend);
++  MetaDisplay *display = meta_get_display ();
++  g_autoptr (GSList) windows = NULL;
++  GSList *l;
++
++  (void) monitor;
++  if (!adapter || !display || display->closing)
++    return;
++
++  g_list_free_full (adapter->desktop_apps, g_object_unref);
++  adapter->desktop_apps = g_app_info_get_all ();
++  windows = meta_display_list_windows (display, META_LIST_INCLUDE_OVERRIDE_REDIRECT);
++  for (l = windows; l; l = l->next)
++    update_window (backend, l->data);
++  queue_capture_redraw (backend);
++}
++
++static GVariant *
++list_windows (gpointer data)
++{
++  MetaDisplay *display = meta_get_display ();
++  g_autoptr (GSList) windows = NULL;
++  GVariantBuilder builder;
++  GSList *l;
++
++  (void) data;
++  g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(tss)"));
++  if (display && !display->closing)
++    windows = meta_display_list_windows (display, META_LIST_DEFAULT);
++
++  for (l = windows; l; l = l->next)
++    {
++      MetaWindow *window = l->data;
++      ScreenVeilWindow *identity = g_object_get_data (G_OBJECT (window), WINDOW_KEY);
++      MetaWindowType window_type = meta_window_get_window_type (window);
++
++      /* Dialog ที่ตามหน้าต่างหลักรับกฎจากหน้าต่างหลักในการวาดภาพแชร์ */
++      if (!identity || !*identity->app_id || meta_window_get_transient_for (window))
++        continue;
++      if (window_type != META_WINDOW_NORMAL &&
++          window_type != META_WINDOW_DIALOG &&
++          window_type != META_WINDOW_MODAL_DIALOG &&
++          window_type != META_WINDOW_UTILITY)
++        continue;
++      g_variant_builder_add (&builder, "(tss)", window->stamp,
++                             identity->app_id, identity->title);
++    }
++
++  return g_variant_builder_end (&builder);
++}
++
++void
++meta_screenveil_start (MetaBackend *backend)
++{
++  ScreenVeilAdapter *adapter;
++  MetaDisplay *display = meta_get_display ();
++  g_autoptr (GSList) windows = NULL;
++  GSList *l;
++
++  if (get_adapter (backend))
++    return;
++  g_return_if_fail (display && !display->closing);
++
++  adapter = g_new0 (ScreenVeilAdapter, 1);
++  adapter->desktop_apps = g_app_info_get_all ();
++  adapter->app_monitor = g_app_info_monitor_get ();
++  g_object_set_data_full (G_OBJECT (backend), ADAPTER_KEY, adapter, free_adapter);
++
++  windows = meta_display_list_windows (display, META_LIST_INCLUDE_OVERRIDE_REDIRECT);
++  for (l = windows; l; l = l->next)
++    watch_window (backend, l->data);
++  g_signal_connect_object (display, "window-created",
++                           G_CALLBACK (window_created), backend, 0);
++  g_signal_connect_object (adapter->app_monitor, "changed",
++                           G_CALLBACK (app_info_changed), backend, 0);
++
++  adapter->bridge = screenveil_bridge_new (list_windows, queue_capture_redraw, backend);
++}
++
++gboolean
++meta_screenveil_is_ready (MetaBackend *backend)
++{
++  return screenveil_bridge_is_ready (get_bridge (backend));
++}
++
++gboolean
++meta_screenveil_has_active_capture (MetaBackend *backend)
++{
++  ScreenVeilAdapter *adapter = get_adapter (backend);
++
++  return adapter &&
++         adapter->active_streams > 0 &&
++         screenveil_bridge_is_ready (adapter->bridge);
++}
++
++gboolean
++meta_screenveil_should_hide_window (MetaBackend *backend,
++                                    MetaWindow  *window)
++{
++  ScreenVeilBridge *bridge = get_bridge (backend);
++  MetaWindow *parent;
++  gboolean identified = FALSE;
++  guint depth = 0;
++
++  if (!window || !screenveil_bridge_is_ready (bridge))
++    return TRUE;
++
++  parent = meta_window_get_transient_for (window);
++  /* เมนู X11 ที่ไม่มี parent อาจมีเนื้อหาจากหน้าต่างที่ซ่อนอยู่ */
++  if (!parent && meta_window_is_override_redirect (window))
++    return TRUE;
++
++  for (; window && depth < 64; window = parent, depth++)
++    {
++      ScreenVeilWindow *identity = g_object_get_data (G_OBJECT (window), WINDOW_KEY);
++
++      /* อย่าเปิดเผยเฟรมจาก actor ที่ยังทำ close animation หลัง unmanage */
++      if (window->unmanaging || !identity)
++        return TRUE;
++      identified |= *identity->app_id != '\0';
++      if (screenveil_bridge_should_hide (bridge, window->stamp,
++                                        identity->app_id, identity->title))
++        return TRUE;
++
++      parent = meta_window_get_transient_for (window);
++    }
++
++  /* รอ App ID ก่อนแสดง และข้าม chain ที่อาจมีวงจร */
++  return !identified || window != NULL;
++}
++
++gboolean
++meta_screenveil_allow_actor (ClutterActor *actor,
++                             gpointer      user_data)
++{
++  MetaBackend *backend = user_data;
++
++  for (; actor; actor = clutter_actor_get_parent (actor))
++    {
++      ClutterConstraint *preview;
++
++      /* GNOME Shell ทำเครื่องหมายเฉพาะไอคอนที่ต้องข้ามในเฟรมแชร์ */
++      if (clutter_actor_get_effect (actor, SHELL_CAPTURE_MARKER))
++        return FALSE;
++
++      if (META_IS_WINDOW_ACTOR (actor) &&
++          meta_screenveil_should_hide_window (
++            backend, meta_window_actor_get_meta_window (META_WINDOW_ACTOR (actor))))
++        return FALSE;
++
++      /* เชื่อม Overview กับหน้าต่างจริงเพื่อใช้กฎชุดเดียวกันทุกเฟรม */
++      preview = clutter_actor_get_constraint (actor, OVERVIEW_CAPTURE_CONSTRAINT);
++      if (CLUTTER_IS_BIND_CONSTRAINT (preview))
++        {
++          ClutterActor *source =
++            clutter_bind_constraint_get_source (CLUTTER_BIND_CONSTRAINT (preview));
++
++          if (!META_IS_WINDOW_ACTOR (source) ||
++              meta_screenveil_should_hide_window (
++                backend, meta_window_actor_get_meta_window (META_WINDOW_ACTOR (source))))
++            return FALSE;
++        }
++    }
++
++  return TRUE;
++}
++
++void
++meta_screenveil_stream_started (MetaBackend *backend)
++{
++  ScreenVeilAdapter *adapter = get_adapter (backend);
++
++  if (adapter && adapter->bridge)
++    {
++      adapter->active_streams++;
++      screenveil_bridge_stream_started (adapter->bridge);
++    }
++}
++
++void
++meta_screenveil_stream_stopped (MetaBackend *backend)
++{
++  ScreenVeilAdapter *adapter = get_adapter (backend);
++
++  if (adapter && adapter->bridge && adapter->active_streams > 0)
++    {
++      adapter->active_streams--;
++      screenveil_bridge_stream_stopped (adapter->bridge);
++    }
++}
+diff --git a/src/backends/screenveil/meta-screenveil.h b/src/backends/screenveil/meta-screenveil.h
+new file mode 100644
+index 000000000..19af02298
+--- /dev/null
++++ b/src/backends/screenveil/meta-screenveil.h
+@@ -0,0 +1,17 @@
++#pragma once
++
++#include "meta/meta-backend.h"
++
++void meta_screenveil_start (MetaBackend *backend);
++
++gboolean meta_screenveil_is_ready (MetaBackend *backend);
++gboolean meta_screenveil_has_active_capture (MetaBackend *backend);
++
++gboolean meta_screenveil_should_hide_window (MetaBackend *backend,
++                                             MetaWindow  *window);
++
++gboolean meta_screenveil_allow_actor (ClutterActor *actor,
++                                      gpointer      user_data);
++
++void meta_screenveil_stream_started (MetaBackend *backend);
++void meta_screenveil_stream_stopped (MetaBackend *backend);
+diff --git a/src/backends/screenveil/screenveil-bridge.cpp b/src/backends/screenveil/screenveil-bridge.cpp
+new file mode 100644
+index 000000000..da75b1646
+--- /dev/null
++++ b/src/backends/screenveil/screenveil-bridge.cpp
+@@ -0,0 +1,413 @@
++#include "screenveil-bridge.h"
++#include "screenveil-rules.hpp"
++
++#include <cstring>
++#include <memory>
++
++struct ScreenVeilBridge
++{
++  gatomicrefcount refs;
++  ScreenVeilListWindowsFunc list_windows;
++  ScreenVeilFilterChangedFunc filter_changed;
++  gpointer user_data;
++  GDBusNodeInfo *node;
++  GDBusConnection *connection = nullptr;
++  guint registration_id = 0;
++  guint owner_id = 0;
++  guint64 streams = 0;
++  bool name_owned = false;
++  bool closing = false;
++  screenveil::Rules rules;
++};
++
++namespace
++{
++
++  constexpr char name[] = "io.github.abdulloh404.ScreenVeil.Compositor";
++  constexpr char path[] = "/io/github/abdulloh404/ScreenVeil/Compositor";
++  constexpr guint32 protocol_version = 2;
++  constexpr guint32 shell_capture_version = 2;
++  constexpr char introspection[] =
++      "<node>"
++      "  <interface name='io.github.abdulloh404.ScreenVeil.Compositor'>"
++      "    <method name='GetStatus'>"
++      "      <arg type='u' direction='out'/>"
++      "      <arg type='s' direction='out'/>"
++      "    </method>"
++      "    <method name='GetShellCaptureVersion'>"
++      "      <arg type='u' direction='out'/>"
++      "    </method>"
++      "    <method name='ListWindows'>"
++      "      <arg type='a(tssb)' direction='out'/>"
++      "    </method>"
++      "    <method name='SetWindowHidden'>"
++      "      <arg type='t' direction='in'/>"
++      "      <arg type='b' direction='in'/>"
++      "    </method>"
++      "    <method name='SetHiddenRules'>"
++      "      <arg type='a(ss)' direction='in'/>"
++      "    </method>"
++      "  </interface>"
++      "</node>";
++
++  using VariantPtr = std::unique_ptr<GVariant, decltype(&g_variant_unref)>;
++
++  ScreenVeilBridge *
++  bridge_ref(ScreenVeilBridge *bridge)
++  {
++    g_atomic_ref_count_inc(&bridge->refs);
++    return bridge;
++  }
++
++  void
++  bridge_unref(gpointer data)
++  {
++    auto *bridge = static_cast<ScreenVeilBridge *>(data);
++    if (g_atomic_ref_count_dec(&bridge->refs))
++    {
++      if (bridge->node)
++        g_dbus_node_info_unref(bridge->node);
++      delete bridge;
++    }
++  }
++
++  void
++  notify_filter_changed(ScreenVeilBridge *bridge) noexcept
++  {
++    // อนุญาตให้ callback ขอวาดเฟรมใหม่ได้โดยไม่มี exception หลุดผ่าน C ABI
++    try
++    {
++      if (bridge->filter_changed)
++        bridge->filter_changed(bridge->user_data);
++    }
++    catch (...)
++    {
++      g_warning("ScreenVeil filter-changed callback failed");
++    }
++  }
++
++  VariantPtr
++  get_windows(ScreenVeilBridge *bridge)
++  {
++    GVariant *value = bridge->list_windows(bridge->user_data);
++    VariantPtr windows(value ? g_variant_take_ref(value) : nullptr,
++                       g_variant_unref);
++    if (windows && !g_variant_is_of_type(windows.get(), G_VARIANT_TYPE("a(tss)")))
++      windows.reset();
++    return windows;
++  }
++
++  bool
++  has_window(GVariant *windows, guint64 wanted_id)
++  {
++    GVariantIter iter;
++    guint64 id;
++    const char *app_id;
++    const char *title;
++    g_variant_iter_init(&iter, windows);
++    while (g_variant_iter_loop(&iter, "(t&s&s)", &id, &app_id, &title))
++    {
++      if (id == wanted_id)
++        return true;
++    }
++    return false;
++  }
++
++  void
++  reply_windows(ScreenVeilBridge *bridge,
++                GVariant *windows,
++                GDBusMethodInvocation *invocation)
++  {
++    GVariantBuilder builder;
++    g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tssb)"));
++    GVariantIter iter;
++    guint64 id;
++    const char *app_id;
++    const char *title;
++    g_variant_iter_init(&iter, windows);
++    while (g_variant_iter_loop(&iter, "(t&s&s)", &id, &app_id, &title))
++    {
++      gboolean hidden = screenveil_bridge_should_hide(bridge, id, app_id, title);
++      g_variant_builder_add(&builder, "(tssb)", id, app_id, title, hidden);
++    }
++    g_dbus_method_invocation_return_value(
++        invocation, g_variant_new("(@a(tssb))", g_variant_builder_end(&builder)));
++  }
++
++  bool
++  dispatch(ScreenVeilBridge *bridge,
++           const char *method,
++           GVariant *parameters,
++           GDBusMethodInvocation *invocation)
++  {
++    if (bridge->closing || !bridge->name_owned)
++    {
++      g_dbus_method_invocation_return_error_literal(
++          invocation, G_DBUS_ERROR, G_DBUS_ERROR_FAILED,
++          "The ScreenVeil compositor bridge is unavailable.");
++      return false;
++    }
++
++    if (std::strcmp(method, "GetStatus") == 0)
++    {
++      bool active = screenveil_bridge_is_ready(bridge) && bridge->streams > 0;
++      g_dbus_method_invocation_return_value(
++          invocation, g_variant_new("(us)", protocol_version, active ? "active" : "idle"));
++      return false;
++    }
++
++    if (std::strcmp(method, "GetShellCaptureVersion") == 0)
++    {
++      g_dbus_method_invocation_return_value(
++          invocation, g_variant_new("(u)", shell_capture_version));
++      return false;
++    }
++
++    if (std::strcmp(method, "SetHiddenRules") == 0)
++    {
++      VariantPtr rules(g_variant_get_child_value(parameters, 0), g_variant_unref);
++      if (!bridge->rules.replace(rules.get()))
++      {
++        g_dbus_method_invocation_return_error_literal(
++            invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
++            "Each hidden-window rule needs an app ID and a valid title filter.");
++        return false;
++      }
++      g_dbus_method_invocation_return_value(invocation, nullptr);
++      return true;
++    }
++
++    bool list = std::strcmp(method, "ListWindows") == 0;
++    bool set_hidden = std::strcmp(method, "SetWindowHidden") == 0;
++    if (!list && !set_hidden)
++    {
++      g_dbus_method_invocation_return_error_literal(
++          invocation, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
++          "Unknown ScreenVeil compositor method.");
++      return false;
++    }
++
++    auto windows = get_windows(bridge);
++    if (!windows)
++    {
++      g_dbus_method_invocation_return_error_literal(
++          invocation, G_DBUS_ERROR, G_DBUS_ERROR_FAILED,
++          "Could not enumerate the compositor windows.");
++      return false;
++    }
++    if (list)
++    {
++      reply_windows(bridge, windows.get(), invocation);
++      return false;
++    }
++
++    guint64 id;
++    gboolean hidden;
++    g_variant_get(parameters, "(tb)", &id, &hidden);
++    if (!has_window(windows.get(), id))
++    {
++      g_dbus_method_invocation_return_error_literal(
++          invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
++          "This window is no longer available. Refresh the window list.");
++      return false;
++    }
++
++    bool changed = bridge->rules.set_temporary(id, hidden);
++    g_dbus_method_invocation_return_value(invocation, nullptr);
++    return changed;
++  }
++
++  void
++  method_call(GDBusConnection *,
++              const char *,
++              const char *,
++              const char *,
++              const char *method,
++              GVariant *parameters,
++              GDBusMethodInvocation *invocation,
++              gpointer data) noexcept
++  {
++    auto *bridge = static_cast<ScreenVeilBridge *>(data);
++    bool changed;
++    try
++    {
++      changed = dispatch(bridge, method, parameters, invocation);
++    }
++    catch (...)
++    {
++      g_dbus_method_invocation_return_error_literal(
++          invocation, G_DBUS_ERROR, G_DBUS_ERROR_FAILED,
++          "Could not process the ScreenVeil compositor request.");
++      return;
++    }
++    if (changed)
++      notify_filter_changed(bridge);
++  }
++
++  const GDBusInterfaceVTable vtable = {method_call, nullptr, nullptr, {}};
++
++  void
++  unregister_object(ScreenVeilBridge *bridge)
++  {
++    if (bridge->registration_id)
++    {
++      g_dbus_connection_unregister_object(bridge->connection,
++                                          bridge->registration_id);
++      bridge->registration_id = 0;
++    }
++    g_clear_object(&bridge->connection);
++  }
++
++  void
++  bus_acquired(GDBusConnection *connection,
++               const char *,
++               gpointer data)
++  {
++    auto *bridge = static_cast<ScreenVeilBridge *>(data);
++    if (bridge->closing)
++      return;
++
++    GError *error = nullptr;
++    auto *interface = g_dbus_node_info_lookup_interface(bridge->node, name);
++    bridge->registration_id =
++        g_dbus_connection_register_object(connection, path, interface, &vtable,
++                                          bridge_ref(bridge), bridge_unref, &error);
++    if (!bridge->registration_id)
++    {
++      bridge_unref(bridge);
++      g_warning("Could not register the ScreenVeil compositor bridge: %s", error->message);
++      g_error_free(error);
++      return;
++    }
++
++    bridge->connection = G_DBUS_CONNECTION(g_object_ref(connection));
++  }
++
++  void
++  name_acquired(GDBusConnection *,
++                const char *,
++                gpointer data)
++  {
++    auto *bridge = static_cast<ScreenVeilBridge *>(data);
++    if (!bridge->closing)
++      bridge->name_owned = bridge->registration_id != 0;
++  }
++
++  void
++  name_lost(GDBusConnection *connection,
++            const char *,
++            gpointer data)
++  {
++    auto *bridge = static_cast<ScreenVeilBridge *>(data);
++    if (bridge->closing)
++      return;
++
++    bool was_ready = screenveil_bridge_is_ready(bridge);
++    bridge->name_owned = false;
++    bridge->rules.reset();
++    if (!connection)
++      unregister_object(bridge);
++    if (was_ready)
++      notify_filter_changed(bridge);
++  }
++
++}
++
++ScreenVeilBridge *
++screenveil_bridge_new(ScreenVeilListWindowsFunc list_windows,
++                      ScreenVeilFilterChangedFunc filter_changed,
++                      gpointer user_data)
++{
++  g_return_val_if_fail(list_windows != nullptr, nullptr);
++
++  ScreenVeilBridge *bridge;
++  try
++  {
++    bridge = new ScreenVeilBridge;
++  }
++  catch (...)
++  {
++    return nullptr;
++  }
++  g_atomic_ref_count_init(&bridge->refs);
++  bridge->list_windows = list_windows;
++  bridge->filter_changed = filter_changed;
++  bridge->user_data = user_data;
++  GError *error = nullptr;
++  bridge->node = g_dbus_node_info_new_for_xml(introspection, &error);
++  if (!bridge->node)
++  {
++    g_warning("Could not parse the ScreenVeil compositor interface: %s", error->message);
++    g_error_free(error);
++    bridge_unref(bridge);
++    return nullptr;
++  }
++  bridge->owner_id =
++      g_bus_own_name(G_BUS_TYPE_SESSION, name, G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
++                     bus_acquired, name_acquired, name_lost,
++                     bridge_ref(bridge), bridge_unref);
++  return bridge;
++}
++
++void screenveil_bridge_free(ScreenVeilBridge *bridge)
++{
++  if (!bridge)
++    return;
++
++  // GIO อาจยังถือ callback ที่รอ main context อยู่ จึงให้ destroy notify คืน reference
++  bridge->closing = true;
++  g_bus_unown_name(bridge->owner_id);
++  unregister_object(bridge);
++  bridge_unref(bridge);
++}
++
++gboolean
++screenveil_bridge_is_ready(const ScreenVeilBridge *bridge)
++{
++  return bridge && !bridge->closing && bridge->name_owned && bridge->rules.is_ready();
++}
++
++gboolean
++screenveil_bridge_should_hide(const ScreenVeilBridge *bridge,
++                              guint64 id,
++                              const char *app_id,
++                              const char *title)
++{
++  if (!screenveil_bridge_is_ready(bridge))
++    return TRUE;
++
++  try
++  {
++    return bridge->rules.should_hide(id, app_id, title);
++  }
++  catch (...)
++  {
++    return TRUE;
++  }
++}
++
++void screenveil_bridge_forget_window(ScreenVeilBridge *bridge,
++                                     guint64 id)
++{
++  try
++  {
++    if (bridge && bridge->rules.set_temporary(id, false))
++      notify_filter_changed(bridge);
++  }
++  catch (...)
++  {
++    g_warning("Could not remove the ScreenVeil rule for a closed window");
++  }
++}
++
++void screenveil_bridge_stream_started(ScreenVeilBridge *bridge)
++{
++  if (bridge)
++    ++bridge->streams;
++}
++
++void screenveil_bridge_stream_stopped(ScreenVeilBridge *bridge)
++{
++  if (bridge && bridge->streams > 0)
++    --bridge->streams;
++}
+diff --git a/src/backends/screenveil/screenveil-bridge.h b/src/backends/screenveil/screenveil-bridge.h
+new file mode 100644
+index 000000000..78eef8ff6
+--- /dev/null
++++ b/src/backends/screenveil/screenveil-bridge.h
+@@ -0,0 +1,33 @@
++#ifndef SCREENVEIL_BRIDGE_H
++#define SCREENVEIL_BRIDGE_H
++
++#include <gio/gio.h>
++
++G_BEGIN_DECLS
++
++typedef struct ScreenVeilBridge ScreenVeilBridge;
++
++/* คืน a(tss) แบบ transfer-full โดยใช้ ID ที่อยู่ได้ตลอดอายุหน้าต่าง */
++typedef GVariant *(*ScreenVeilListWindowsFunc)(gpointer user_data);
++typedef void (*ScreenVeilFilterChangedFunc)(gpointer user_data);
++
++/* สร้าง ใช้ และทำลาย bridge บน main context ของ compositor
++ * ตรวจ is_ready ก่อนส่งเฟรมแชร์ เพราะนโยบายพร้อมหลังได้รับกฎชุดแรก
++ */
++ScreenVeilBridge *screenveil_bridge_new(ScreenVeilListWindowsFunc list_windows,
++                                        ScreenVeilFilterChangedFunc filter_changed,
++                                        gpointer user_data);
++void screenveil_bridge_free(ScreenVeilBridge *bridge);
++gboolean screenveil_bridge_is_ready(const ScreenVeilBridge *bridge);
++gboolean screenveil_bridge_should_hide(const ScreenVeilBridge *bridge,
++                                       guint64 id,
++                                       const char *app_id,
++                                       const char *title);
++void screenveil_bridge_forget_window(ScreenVeilBridge *bridge,
++                                     guint64 id);
++void screenveil_bridge_stream_started(ScreenVeilBridge *bridge);
++void screenveil_bridge_stream_stopped(ScreenVeilBridge *bridge);
++
++G_END_DECLS
++
++#endif
+diff --git a/src/backends/screenveil/screenveil-rules.hpp b/src/backends/screenveil/screenveil-rules.hpp
+new file mode 100644
+index 000000000..138406577
+--- /dev/null
++++ b/src/backends/screenveil/screenveil-rules.hpp
+@@ -0,0 +1,102 @@
++#ifndef SCREENVEIL_RULES_HPP
++#define SCREENVEIL_RULES_HPP
++
++#include <glib.h>
++
++#include <cstring>
++#include <string>
++#include <unordered_set>
++#include <vector>
++
++namespace screenveil
++{
++
++  class Rules
++  {
++  public:
++    bool replace(GVariant *rules)
++    {
++      if (!g_variant_is_of_type(rules, G_VARIANT_TYPE("a(ss)")))
++        return false;
++
++      std::vector<Rule> replacement;
++      GVariantIter iter;
++      const char *app_id;
++      const char *title;
++      g_variant_iter_init(&iter, rules);
++      while (g_variant_iter_loop(&iter, "(&s&s)", &app_id, &title))
++      {
++        if (is_blank(app_id) || (*title && is_blank(title)))
++          return false;
++
++        replacement.push_back({app_id, title});
++      }
++
++      // ตรวจทุกกฎให้ครบก่อนแทนที่ เพื่อเก็บชุดเดิมเมื่อข้อมูลใหม่ใช้ไม่ได้
++      rules_.swap(replacement);
++      ready_ = true;
++      return true;
++    }
++
++    bool is_ready() const
++    {
++      return ready_;
++    }
++
++    void reset()
++    {
++      ready_ = false;
++      rules_.clear();
++      temporary_.clear();
++    }
++
++    bool set_temporary(guint64 id, bool hidden)
++    {
++      if (hidden)
++        return temporary_.insert(id).second;
++      return temporary_.erase(id) != 0;
++    }
++
++    bool should_hide(guint64 id,
++                     const char *app_id,
++                     const char *title) const
++    {
++      if (!ready_ || temporary_.count(id))
++        return true;
++
++      app_id = app_id ? app_id : "";
++      title = title ? title : "";
++      for (const Rule &rule : rules_)
++      {
++        if (rule.app_id == app_id && std::strstr(title, rule.title.c_str()))
++          return true;
++      }
++
++      return false;
++    }
++
++  private:
++    struct Rule
++    {
++      std::string app_id;
++      std::string title;
++    };
++
++    static bool is_blank(const char *value)
++    {
++      for (const char *character = value; *character; character = g_utf8_next_char(character))
++      {
++        if (!g_unichar_isspace(g_utf8_get_char(character)))
++          return false;
++      }
++      return true;
++    }
++
++    bool ready_ = false;
++    std::vector<Rule> rules_;
++    std::unordered_set<guint64> temporary_;
++  };
++
++}
++
++#endif
+diff --git a/src/backends/screenveil/test-screenveil-rules.cpp b/src/backends/screenveil/test-screenveil-rules.cpp
+new file mode 100644
+index 000000000..350ee9aae
+--- /dev/null
++++ b/src/backends/screenveil/test-screenveil-rules.cpp
+@@ -0,0 +1,114 @@
++#include "screenveil-bridge.h"
++#include "screenveil-rules.hpp"
++
++#include <initializer_list>
++#include <utility>
++
++namespace
++{
++
++  GVariant *
++  no_windows(gpointer)
++  {
++    return g_variant_new_array(G_VARIANT_TYPE("(tss)"), nullptr, 0);
++  }
++
++  void
++  bridge_starts_unready()
++  {
++    auto *bridge = screenveil_bridge_new(no_windows, nullptr, nullptr);
++    g_assert_nonnull(bridge);
++    screenveil_bridge_stream_started(bridge);
++    g_assert_false(screenveil_bridge_is_ready(bridge));
++    g_assert_true(screenveil_bridge_should_hide(bridge, 1, "org.gnome.Terminal", "Private"));
++    screenveil_bridge_forget_window(bridge, 1);
++    screenveil_bridge_stream_stopped(bridge);
++    screenveil_bridge_free(bridge);
++  }
++
++  bool
++  replace(screenveil::Rules &rules,
++          std::initializer_list<std::pair<const char *, const char *>> values)
++  {
++    GVariantBuilder builder;
++    g_variant_builder_init(&builder, G_VARIANT_TYPE("a(ss)"));
++    for (const auto &value : values)
++      g_variant_builder_add(&builder, "(ss)", value.first, value.second);
++    GVariant *variant = g_variant_ref_sink(g_variant_builder_end(&builder));
++    bool replaced = rules.replace(variant);
++    g_variant_unref(variant);
++    return replaced;
++  }
++
++  void
++  opens_after_first_valid_rule_set()
++  {
++    screenveil::Rules rules;
++    g_assert_false(rules.is_ready());
++    g_assert_true(rules.should_hide(42, "org.gnome.Terminal", "Terminal"));
++    g_assert_true(replace(rules, {}));
++    g_assert_true(rules.is_ready());
++    g_assert_false(rules.should_hide(42, nullptr, nullptr));
++    rules.reset();
++    g_assert_false(rules.is_ready());
++    g_assert_true(rules.should_hide(42, nullptr, nullptr));
++  }
++
++  void
++  matches_literal_rules_and_temporary_hides()
++  {
++    screenveil::Rules rules;
++    g_assert_true(replace(rules, {
++                                     {"org.gnome.Terminal", "Private [1]"},
++                                     {"org.gnome.Terminal", "Other"},
++                                     {"org.gnome.Calculator", ""},
++                                 }));
++    g_assert_true(rules.should_hide(1, "org.gnome.Terminal", "Project Private [1]"));
++    g_assert_true(rules.should_hide(2, "org.gnome.Terminal", "Other notes"));
++    g_assert_false(rules.should_hide(3, "org.gnome.Terminal", "private [1]"));
++    g_assert_false(rules.should_hide(4, "org.gnome.Terminal.Preview", "Private [1]"));
++    g_assert_true(rules.should_hide(5, "org.gnome.Calculator", nullptr));
++    g_assert_true(rules.set_temporary(3, true));
++    g_assert_false(rules.set_temporary(3, true));
++    g_assert_true(rules.should_hide(3, "org.gnome.Terminal", "private [1]"));
++    g_assert_true(rules.set_temporary(3, false));
++    g_assert_false(rules.should_hide(3, "org.gnome.Terminal", "private [1]"));
++    g_assert_true(rules.set_temporary(1, true));
++    g_assert_true(rules.set_temporary(1, false));
++    g_assert_true(rules.should_hide(1, "org.gnome.Terminal", "Project Private [1]"));
++  }
++
++  void
++  replaces_rules_atomically()
++  {
++    screenveil::Rules rules;
++    g_assert_true(replace(rules, {{"org.gnome.Terminal", "Private"}}));
++    g_assert_true(rules.set_temporary(2, true));
++    g_assert_false(replace(rules, {
++                                      {"org.gnome.Calculator", ""},
++                                      {" ", "Private"},
++                                  }));
++    g_assert_false(replace(rules, {{"org.gnome.Terminal", "\t "}}));
++    g_assert_true(rules.is_ready());
++    g_assert_true(rules.should_hide(1, "org.gnome.Terminal", "Private"));
++    g_assert_false(rules.should_hide(3, "org.gnome.Calculator", ""));
++    g_assert_true(replace(rules, {{"org.gnome.Calculator", ""}}));
++    g_assert_false(rules.should_hide(1, "org.gnome.Terminal", "Private"));
++    g_assert_true(rules.should_hide(2, "org.gnome.Terminal", "Public"));
++    g_assert_true(rules.should_hide(3, "org.gnome.Calculator", ""));
++    rules.reset();
++    g_assert_true(replace(rules, {}));
++    g_assert_false(rules.should_hide(2, "org.gnome.Terminal", "Public"));
++  }
++
++}
++
++int main(int argc, char **argv)
++{
++  g_test_init(&argc, &argv, nullptr);
++  g_test_add_func("/screenveil/bridge/unready", bridge_starts_unready);
++  g_test_add_func("/screenveil/rules/ready", opens_after_first_valid_rule_set);
++  g_test_add_func("/screenveil/rules/match-and-temporary", matches_literal_rules_and_temporary_hides);
++  g_test_add_func("/screenveil/rules/atomic-replace", replaces_rules_atomically);
++  return g_test_run();
++}

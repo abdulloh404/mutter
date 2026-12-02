@@ -1871,6 +1871,7 @@ libmutter-clutter-10.so.0 libmutter-10-0 #MINVER#
  clutter_stage_read_pixels@Base 3.29.4
  clutter_stage_repick_device@Base 40.0
  clutter_stage_schedule_update@Base 3.37.91
+ clutter_stage_set_capture_actor_filter@Base 42.9-0ubuntu9+screenveil3
  clutter_stage_set_key_focus@Base 3.29.4
  clutter_stage_set_title@Base 3.29.4
  clutter_stage_update_device@Base 40.0

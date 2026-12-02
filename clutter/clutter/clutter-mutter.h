@@ -84,6 +84,12 @@ void clutter_stage_capture_view_into (ClutterStage          *stage,
 CLUTTER_EXPORT
 void clutter_stage_clear_stage_views (ClutterStage *stage);
 
+/** clutter_stage_set_capture_actor_filter: (skip) */
+CLUTTER_EXPORT
+void clutter_stage_set_capture_actor_filter (ClutterStage              *stage,
+                                             ClutterCaptureActorFilter filter,
+                                             gpointer                  user_data);
+
 CLUTTER_EXPORT
 void clutter_stage_view_assign_next_scanout (ClutterStageView *stage_view,
                                              CoglScanout      *scanout);

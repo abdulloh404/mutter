@@ -66,6 +66,15 @@ meta_window_group_paint (ClutterActor        *actor,
   int paint_x_origin, paint_y_origin;
   int screen_width, screen_height;
 
+  if (clutter_paint_context_get_paint_flags (paint_context) &
+      CLUTTER_PAINT_FLAG_SCREENVEIL)
+    {
+      /* หน้าต่างที่ถูกข้ามในภาพแชร์ต้องไม่บัง actor ด้านหลัง */
+      meta_cullable_reset_culling (META_CULLABLE (window_group));
+      parent_actor_class->paint (actor, paint_context);
+      return;
+    }
+
   redraw_clip = clutter_paint_context_get_redraw_clip (paint_context);
   if (!redraw_clip)
     {
