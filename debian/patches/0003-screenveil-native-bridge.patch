@@ -1,9 +1,9 @@
 diff --git a/src/backends/screenveil/meta-screenveil.c b/src/backends/screenveil/meta-screenveil.c
 new file mode 100644
-index 000000000..902ad4ab0
+index 0000000000..56fa20bc0e
 --- /dev/null
 +++ b/src/backends/screenveil/meta-screenveil.c
-@@ -0,0 +1,467 @@
+@@ -0,0 +1,468 @@
 +#include "config.h"
 +
 +#include "backends/screenveil/meta-screenveil.h"
@@ -307,7 +307,7 @@ index 000000000..902ad4ab0
 +  GSList *l;
 +
 +  (void) data;
-+  g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(tss)"));
++  g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(tuss)"));
 +  if (display && !display->closing)
 +    windows = meta_display_list_windows (display, META_LIST_DEFAULT);
 +
@@ -325,7 +325,8 @@ index 000000000..902ad4ab0
 +          window_type != META_WINDOW_MODAL_DIALOG &&
 +          window_type != META_WINDOW_UTILITY)
 +        continue;
-+      g_variant_builder_add (&builder, "(tss)", window->stamp,
++      g_variant_builder_add (&builder, "(tuss)", window->stamp,
++                             meta_window_get_stable_sequence (window),
 +                             identity->app_id, identity->title);
 +    }
 +
@@ -473,7 +474,7 @@ index 000000000..902ad4ab0
 +}
 diff --git a/src/backends/screenveil/meta-screenveil.h b/src/backends/screenveil/meta-screenveil.h
 new file mode 100644
-index 000000000..19af02298
+index 0000000000..19af02298b
 --- /dev/null
 +++ b/src/backends/screenveil/meta-screenveil.h
 @@ -0,0 +1,17 @@
@@ -496,10 +497,10 @@ index 000000000..19af02298
 +void meta_screenveil_stream_stopped (MetaBackend *backend);
 diff --git a/src/backends/screenveil/screenveil-bridge.cpp b/src/backends/screenveil/screenveil-bridge.cpp
 new file mode 100644
-index 000000000..da75b1646
+index 0000000000..43cb8d7fcf
 --- /dev/null
 +++ b/src/backends/screenveil/screenveil-bridge.cpp
-@@ -0,0 +1,413 @@
+@@ -0,0 +1,459 @@
 +#include "screenveil-bridge.h"
 +#include "screenveil-rules.hpp"
 +
@@ -528,7 +529,7 @@ index 000000000..da75b1646
 +  constexpr char name[] = "io.github.abdulloh404.ScreenVeil.Compositor";
 +  constexpr char path[] = "/io/github/abdulloh404/ScreenVeil/Compositor";
 +  constexpr guint32 protocol_version = 2;
-+  constexpr guint32 shell_capture_version = 2;
++  constexpr guint32 shell_capture_version = 3;
 +  constexpr char introspection[] =
 +      "<node>"
 +      "  <interface name='io.github.abdulloh404.ScreenVeil.Compositor'>"
@@ -542,6 +543,10 @@ index 000000000..da75b1646
 +      "    <method name='ListWindows'>"
 +      "      <arg type='a(tssb)' direction='out'/>"
 +      "    </method>"
++      "    <method name='ListHiddenShellWindows'>"
++      "      <arg type='au' direction='out'/>"
++      "    </method>"
++      "    <signal name='HiddenShellWindowsChanged'/>"
 +      "    <method name='SetWindowHidden'>"
 +      "      <arg type='t' direction='in'/>"
 +      "      <arg type='b' direction='in'/>"
@@ -586,6 +591,9 @@ index 000000000..da75b1646
 +    {
 +      g_warning("ScreenVeil filter-changed callback failed");
 +    }
++    if (bridge->name_owned && bridge->connection)
++      g_dbus_connection_emit_signal(bridge->connection, nullptr, path, name,
++                                    "HiddenShellWindowsChanged", nullptr, nullptr);
 +  }
 +
 +  VariantPtr
@@ -594,7 +602,7 @@ index 000000000..da75b1646
 +    GVariant *value = bridge->list_windows(bridge->user_data);
 +    VariantPtr windows(value ? g_variant_take_ref(value) : nullptr,
 +                       g_variant_unref);
-+    if (windows && !g_variant_is_of_type(windows.get(), G_VARIANT_TYPE("a(tss)")))
++    if (windows && !g_variant_is_of_type(windows.get(), G_VARIANT_TYPE("a(tuss)")))
 +      windows.reset();
 +    return windows;
 +  }
@@ -604,10 +612,11 @@ index 000000000..da75b1646
 +  {
 +    GVariantIter iter;
 +    guint64 id;
++    guint32 stable_sequence;
 +    const char *app_id;
 +    const char *title;
 +    g_variant_iter_init(&iter, windows);
-+    while (g_variant_iter_loop(&iter, "(t&s&s)", &id, &app_id, &title))
++    while (g_variant_iter_loop(&iter, "(tu&s&s)", &id, &stable_sequence, &app_id, &title))
 +    {
 +      if (id == wanted_id)
 +        return true;
@@ -624,16 +633,42 @@ index 000000000..da75b1646
 +    g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tssb)"));
 +    GVariantIter iter;
 +    guint64 id;
++    guint32 stable_sequence;
 +    const char *app_id;
 +    const char *title;
 +    g_variant_iter_init(&iter, windows);
-+    while (g_variant_iter_loop(&iter, "(t&s&s)", &id, &app_id, &title))
++    while (g_variant_iter_loop(&iter, "(tu&s&s)", &id, &stable_sequence, &app_id, &title))
 +    {
 +      gboolean hidden = screenveil_bridge_should_hide(bridge, id, app_id, title);
 +      g_variant_builder_add(&builder, "(tssb)", id, app_id, title, hidden);
 +    }
 +    g_dbus_method_invocation_return_value(
 +        invocation, g_variant_new("(@a(tssb))", g_variant_builder_end(&builder)));
++  }
++
++  void
++  reply_hidden_shell_windows(ScreenVeilBridge *bridge,
++                             GVariant *windows,
++                             GDBusMethodInvocation *invocation)
++  {
++    GVariantBuilder builder;
++    g_variant_builder_init(&builder, G_VARIANT_TYPE("au"));
++    if (windows)
++    {
++      GVariantIter iter;
++      guint64 id;
++      guint32 stable_sequence;
++      const char *app_id;
++      const char *title;
++      g_variant_iter_init(&iter, windows);
++      while (g_variant_iter_loop(&iter, "(tu&s&s)", &id, &stable_sequence, &app_id, &title))
++      {
++        if (bridge->rules.should_hide(id, app_id, title))
++          g_variant_builder_add(&builder, "u", stable_sequence);
++      }
++    }
++    g_dbus_method_invocation_return_value(
++        invocation, g_variant_new("(@au)", g_variant_builder_end(&builder)));
 +  }
 +
 +  bool
@@ -680,12 +715,19 @@ index 000000000..da75b1646
 +    }
 +
 +    bool list = std::strcmp(method, "ListWindows") == 0;
++    bool list_hidden_shell = std::strcmp(method, "ListHiddenShellWindows") == 0;
 +    bool set_hidden = std::strcmp(method, "SetWindowHidden") == 0;
-+    if (!list && !set_hidden)
++    if (!list && !list_hidden_shell && !set_hidden)
 +    {
 +      g_dbus_method_invocation_return_error_literal(
 +          invocation, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
 +          "Unknown ScreenVeil compositor method.");
++      return false;
++    }
++
++    if (list_hidden_shell && !screenveil_bridge_is_ready(bridge))
++    {
++      reply_hidden_shell_windows(bridge, nullptr, invocation);
 +      return false;
 +    }
 +
@@ -700,6 +742,11 @@ index 000000000..da75b1646
 +    if (list)
 +    {
 +      reply_windows(bridge, windows.get(), invocation);
++      return false;
++    }
++    if (list_hidden_shell)
++    {
++      reply_hidden_shell_windows(bridge, windows.get(), invocation);
 +      return false;
 +    }
 +
@@ -915,7 +962,7 @@ index 000000000..da75b1646
 +}
 diff --git a/src/backends/screenveil/screenveil-bridge.h b/src/backends/screenveil/screenveil-bridge.h
 new file mode 100644
-index 000000000..78eef8ff6
+index 0000000000..a24b93fcca
 --- /dev/null
 +++ b/src/backends/screenveil/screenveil-bridge.h
 @@ -0,0 +1,33 @@
@@ -928,7 +975,7 @@ index 000000000..78eef8ff6
 +
 +typedef struct ScreenVeilBridge ScreenVeilBridge;
 +
-+/* คืน a(tss) แบบ transfer-full โดยใช้ ID ที่อยู่ได้ตลอดอายุหน้าต่าง */
++// คืน a(tuss) แบบ transfer-full ตามลำดับ stamp, stable sequence, App ID และชื่อหน้าต่าง
 +typedef GVariant *(*ScreenVeilListWindowsFunc)(gpointer user_data);
 +typedef void (*ScreenVeilFilterChangedFunc)(gpointer user_data);
 +
@@ -954,7 +1001,7 @@ index 000000000..78eef8ff6
 +#endif
 diff --git a/src/backends/screenveil/screenveil-rules.hpp b/src/backends/screenveil/screenveil-rules.hpp
 new file mode 100644
-index 000000000..138406577
+index 0000000000..1384065775
 --- /dev/null
 +++ b/src/backends/screenveil/screenveil-rules.hpp
 @@ -0,0 +1,102 @@
@@ -1062,7 +1109,7 @@ index 000000000..138406577
 +#endif
 diff --git a/src/backends/screenveil/test-screenveil-rules.cpp b/src/backends/screenveil/test-screenveil-rules.cpp
 new file mode 100644
-index 000000000..350ee9aae
+index 0000000000..626831e68a
 --- /dev/null
 +++ b/src/backends/screenveil/test-screenveil-rules.cpp
 @@ -0,0 +1,114 @@
@@ -1078,7 +1125,7 @@ index 000000000..350ee9aae
 +  GVariant *
 +  no_windows(gpointer)
 +  {
-+    return g_variant_new_array(G_VARIANT_TYPE("(tss)"), nullptr, 0);
++    return g_variant_new_array(G_VARIANT_TYPE("(tuss)"), nullptr, 0);
 +  }
 +
 +  void

@@ -26,7 +26,7 @@ namespace
   constexpr char name[] = "io.github.abdulloh404.ScreenVeil.Compositor";
   constexpr char path[] = "/io/github/abdulloh404/ScreenVeil/Compositor";
   constexpr guint32 protocol_version = 2;
-  constexpr guint32 shell_capture_version = 2;
+  constexpr guint32 shell_capture_version = 3;
   constexpr char introspection[] =
       "<node>"
       "  <interface name='io.github.abdulloh404.ScreenVeil.Compositor'>"
@@ -40,6 +40,10 @@ namespace
       "    <method name='ListWindows'>"
       "      <arg type='a(tssb)' direction='out'/>"
       "    </method>"
+      "    <method name='ListHiddenShellWindows'>"
+      "      <arg type='au' direction='out'/>"
+      "    </method>"
+      "    <signal name='HiddenShellWindowsChanged'/>"
       "    <method name='SetWindowHidden'>"
       "      <arg type='t' direction='in'/>"
       "      <arg type='b' direction='in'/>"
@@ -84,6 +88,9 @@ namespace
     {
       g_warning("ScreenVeil filter-changed callback failed");
     }
+    if (bridge->name_owned && bridge->connection)
+      g_dbus_connection_emit_signal(bridge->connection, nullptr, path, name,
+                                    "HiddenShellWindowsChanged", nullptr, nullptr);
   }
 
   VariantPtr
@@ -92,7 +99,7 @@ namespace
     GVariant *value = bridge->list_windows(bridge->user_data);
     VariantPtr windows(value ? g_variant_take_ref(value) : nullptr,
                        g_variant_unref);
-    if (windows && !g_variant_is_of_type(windows.get(), G_VARIANT_TYPE("a(tss)")))
+    if (windows && !g_variant_is_of_type(windows.get(), G_VARIANT_TYPE("a(tuss)")))
       windows.reset();
     return windows;
   }
@@ -102,10 +109,11 @@ namespace
   {
     GVariantIter iter;
     guint64 id;
+    guint32 stable_sequence;
     const char *app_id;
     const char *title;
     g_variant_iter_init(&iter, windows);
-    while (g_variant_iter_loop(&iter, "(t&s&s)", &id, &app_id, &title))
+    while (g_variant_iter_loop(&iter, "(tu&s&s)", &id, &stable_sequence, &app_id, &title))
     {
       if (id == wanted_id)
         return true;
@@ -122,16 +130,42 @@ namespace
     g_variant_builder_init(&builder, G_VARIANT_TYPE("a(tssb)"));
     GVariantIter iter;
     guint64 id;
+    guint32 stable_sequence;
     const char *app_id;
     const char *title;
     g_variant_iter_init(&iter, windows);
-    while (g_variant_iter_loop(&iter, "(t&s&s)", &id, &app_id, &title))
+    while (g_variant_iter_loop(&iter, "(tu&s&s)", &id, &stable_sequence, &app_id, &title))
     {
       gboolean hidden = screenveil_bridge_should_hide(bridge, id, app_id, title);
       g_variant_builder_add(&builder, "(tssb)", id, app_id, title, hidden);
     }
     g_dbus_method_invocation_return_value(
         invocation, g_variant_new("(@a(tssb))", g_variant_builder_end(&builder)));
+  }
+
+  void
+  reply_hidden_shell_windows(ScreenVeilBridge *bridge,
+                             GVariant *windows,
+                             GDBusMethodInvocation *invocation)
+  {
+    GVariantBuilder builder;
+    g_variant_builder_init(&builder, G_VARIANT_TYPE("au"));
+    if (windows)
+    {
+      GVariantIter iter;
+      guint64 id;
+      guint32 stable_sequence;
+      const char *app_id;
+      const char *title;
+      g_variant_iter_init(&iter, windows);
+      while (g_variant_iter_loop(&iter, "(tu&s&s)", &id, &stable_sequence, &app_id, &title))
+      {
+        if (bridge->rules.should_hide(id, app_id, title))
+          g_variant_builder_add(&builder, "u", stable_sequence);
+      }
+    }
+    g_dbus_method_invocation_return_value(
+        invocation, g_variant_new("(@au)", g_variant_builder_end(&builder)));
   }
 
   bool
@@ -178,12 +212,19 @@ namespace
     }
 
     bool list = std::strcmp(method, "ListWindows") == 0;
+    bool list_hidden_shell = std::strcmp(method, "ListHiddenShellWindows") == 0;
     bool set_hidden = std::strcmp(method, "SetWindowHidden") == 0;
-    if (!list && !set_hidden)
+    if (!list && !list_hidden_shell && !set_hidden)
     {
       g_dbus_method_invocation_return_error_literal(
           invocation, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
           "Unknown ScreenVeil compositor method.");
+      return false;
+    }
+
+    if (list_hidden_shell && !screenveil_bridge_is_ready(bridge))
+    {
+      reply_hidden_shell_windows(bridge, nullptr, invocation);
       return false;
     }
 
@@ -198,6 +239,11 @@ namespace
     if (list)
     {
       reply_windows(bridge, windows.get(), invocation);
+      return false;
+    }
+    if (list_hidden_shell)
+    {
+      reply_hidden_shell_windows(bridge, windows.get(), invocation);
       return false;
     }
 

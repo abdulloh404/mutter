@@ -10,7 +10,7 @@ namespace
   GVariant *
   no_windows(gpointer)
   {
-    return g_variant_new_array(G_VARIANT_TYPE("(tss)"), nullptr, 0);
+    return g_variant_new_array(G_VARIANT_TYPE("(tuss)"), nullptr, 0);
   }
 
   void

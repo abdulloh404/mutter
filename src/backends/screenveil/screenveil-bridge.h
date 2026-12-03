@@ -7,7 +7,7 @@ G_BEGIN_DECLS
 
 typedef struct ScreenVeilBridge ScreenVeilBridge;
 
-/* คืน a(tss) แบบ transfer-full โดยใช้ ID ที่อยู่ได้ตลอดอายุหน้าต่าง */
+// คืน a(tuss) แบบ transfer-full ตามลำดับ stamp, stable sequence, App ID และชื่อหน้าต่าง
 typedef GVariant *(*ScreenVeilListWindowsFunc)(gpointer user_data);
 typedef void (*ScreenVeilFilterChangedFunc)(gpointer user_data);
 

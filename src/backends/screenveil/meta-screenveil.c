@@ -301,7 +301,7 @@ list_windows (gpointer data)
   GSList *l;
 
   (void) data;
-  g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(tss)"));
+  g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(tuss)"));
   if (display && !display->closing)
     windows = meta_display_list_windows (display, META_LIST_DEFAULT);
 
@@ -319,7 +319,8 @@ list_windows (gpointer data)
           window_type != META_WINDOW_MODAL_DIALOG &&
           window_type != META_WINDOW_UTILITY)
         continue;
-      g_variant_builder_add (&builder, "(tss)", window->stamp,
+      g_variant_builder_add (&builder, "(tuss)", window->stamp,
+                             meta_window_get_stable_sequence (window),
                              identity->app_id, identity->title);
     }
 
