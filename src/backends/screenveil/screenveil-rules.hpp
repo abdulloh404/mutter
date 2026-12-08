@@ -57,11 +57,16 @@ namespace screenveil
       return temporary_.erase(id) != 0;
     }
 
+    bool is_temporarily_hidden(guint64 id) const
+    {
+      return temporary_.count(id) != 0;
+    }
+
     bool should_hide(guint64 id,
                      const char *app_id,
                      const char *title) const
     {
-      if (!ready_ || temporary_.count(id))
+      if (!ready_ || is_temporarily_hidden(id))
         return true;
 
       app_id = app_id ? app_id : "";

@@ -44,6 +44,10 @@ namespace
       "      <arg type='au' direction='out'/>"
       "    </method>"
       "    <signal name='HiddenShellWindowsChanged'/>"
+      "    <method name='ListTemporarilyHiddenWindows'>"
+      "      <arg type='au' direction='out'/>"
+      "    </method>"
+      "    <signal name='TemporaryHiddenWindowsChanged'/>"
       "    <method name='SetWindowHidden'>"
       "      <arg type='t' direction='in'/>"
       "      <arg type='b' direction='in'/>"
@@ -76,6 +80,14 @@ namespace
   }
 
   void
+  emit_windows_changed(ScreenVeilBridge *bridge, const char *signal) noexcept
+  {
+    if (bridge->name_owned && bridge->connection)
+      g_dbus_connection_emit_signal(bridge->connection, nullptr, path, name,
+                                    signal, nullptr, nullptr);
+  }
+
+  void
   notify_filter_changed(ScreenVeilBridge *bridge) noexcept
   {
     // อนุญาตให้ callback ขอวาดเฟรมใหม่ได้โดยไม่มี exception หลุดผ่าน C ABI
@@ -88,9 +100,7 @@ namespace
     {
       g_warning("ScreenVeil filter-changed callback failed");
     }
-    if (bridge->name_owned && bridge->connection)
-      g_dbus_connection_emit_signal(bridge->connection, nullptr, path, name,
-                                    "HiddenShellWindowsChanged", nullptr, nullptr);
+    emit_windows_changed(bridge, "HiddenShellWindowsChanged");
   }
 
   VariantPtr
@@ -146,6 +156,7 @@ namespace
   void
   reply_hidden_shell_windows(ScreenVeilBridge *bridge,
                              GVariant *windows,
+                             bool temporary_only,
                              GDBusMethodInvocation *invocation)
   {
     GVariantBuilder builder;
@@ -160,7 +171,9 @@ namespace
       g_variant_iter_init(&iter, windows);
       while (g_variant_iter_loop(&iter, "(tu&s&s)", &id, &stable_sequence, &app_id, &title))
       {
-        if (bridge->rules.should_hide(id, app_id, title))
+        bool hidden = temporary_only ? bridge->rules.is_temporarily_hidden(id)
+                                     : bridge->rules.should_hide(id, app_id, title);
+        if (hidden)
           g_variant_builder_add(&builder, "u", stable_sequence);
       }
     }
@@ -212,7 +225,8 @@ namespace
     }
 
     bool list = std::strcmp(method, "ListWindows") == 0;
-    bool list_hidden_shell = std::strcmp(method, "ListHiddenShellWindows") == 0;
+    bool list_temporary = std::strcmp(method, "ListTemporarilyHiddenWindows") == 0;
+    bool list_hidden_shell = list_temporary || std::strcmp(method, "ListHiddenShellWindows") == 0;
     bool set_hidden = std::strcmp(method, "SetWindowHidden") == 0;
     if (!list && !list_hidden_shell && !set_hidden)
     {
@@ -222,9 +236,9 @@ namespace
       return false;
     }
 
-    if (list_hidden_shell && !screenveil_bridge_is_ready(bridge))
+    if (list_hidden_shell && !list_temporary && !screenveil_bridge_is_ready(bridge))
     {
-      reply_hidden_shell_windows(bridge, nullptr, invocation);
+      reply_hidden_shell_windows(bridge, nullptr, false, invocation);
       return false;
     }
 
@@ -243,7 +257,7 @@ namespace
     }
     if (list_hidden_shell)
     {
-      reply_hidden_shell_windows(bridge, windows.get(), invocation);
+      reply_hidden_shell_windows(bridge, windows.get(), list_temporary, invocation);
       return false;
     }
 
@@ -260,6 +274,8 @@ namespace
 
     bool changed = bridge->rules.set_temporary(id, hidden);
     g_dbus_method_invocation_return_value(invocation, nullptr);
+    if (changed)
+      emit_windows_changed(bridge, "TemporaryHiddenWindowsChanged");
     return changed;
   }
 
@@ -438,7 +454,10 @@ void screenveil_bridge_forget_window(ScreenVeilBridge *bridge,
   try
   {
     if (bridge && bridge->rules.set_temporary(id, false))
+    {
+      emit_windows_changed(bridge, "TemporaryHiddenWindowsChanged");
       notify_filter_changed(bridge);
+    }
   }
   catch (...)
   {
